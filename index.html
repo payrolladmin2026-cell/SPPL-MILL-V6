@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SPPL Mill V6 — Sistem Perencanaan & Realisasi Lembur</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌴</text></svg>">
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+
+  <!-- ================= 1. LAYAR LOGIN (SINGLE-DEVICE SESSION) ================= -->
+  <section id="login-screen" class="login-wrapper">
+    <div class="login-card">
+      <div class="login-header">
+        <span class="badge-version">SPPL MILL V6</span>
+        <h1>Portal Manajemen Lembur</h1>
+        <p>Sistem Perencanaan &amp; Realisasi Lembur (20 Mill)</p>
+      </div>
+      <form id="login-form">
+        <div class="form-group">
+          <label for="login-userid">User ID</label>
+          <input type="text" id="login-userid" placeholder="Contoh: ADM01 / K10_L0_P1" required autocomplete="username" />
+        </div>
+        <div class="form-group">
+          <label for="login-password">Password</label>
+          <input type="password" id="login-password" placeholder="Masukkan password" required autocomplete="current-password" />
+        </div>
+        <div id="login-error" class="alert-error hidden"></div>
+        <button type="submit" class="btn btn-primary btn-block" id="btn-login">Masuk ke Portal</button>
+      </form>
+      <div class="login-footer">
+        <small>Device ID: <span id="display-device-id">-</span></small>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 2. APLIKASI UTAMA ================= -->
+  <div id="app-shell" class="app-shell hidden">
+    
+    <header class="top-navbar">
+      <div class="topbar-upper">
+        <div class="brand-area">
+          <div class="brand-logo">🌴</div>
+          <div class="brand-divider"></div>
+          <div class="brand-title">
+            <span class="brand-main">SPPL</span><span class="brand-accent">MILL</span>
+            <span class="brand-ver">V6</span>
+          </div>
+        </div>
+
+        <div class="global-search-box">
+          <span class="search-icon">🔍</span>
+          <input type="text" id="global-search-input" placeholder="Cari karyawan, NIK, ID SPPL, atau departemen..." />
+          <kbd class="kbd-shortcut">Ctrl</kbd>
+          <kbd class="kbd-shortcut">K</kbd>
+        </div>
+
+        <div class="topbar-actions">
+          <button class="icon-btn" title="Sinkronkan Master Karyawan & User dari Google Sheets" onclick="syncFromGoogleSheets(true)">
+            🔄
+          </button>
+
+          <!-- LONCENG NOTIFIKASI LIVE -->
+          <div class="notif-dropdown-wrap">
+            <button class="icon-btn" id="notif-menu-trigger" type="button" title="Notifikasi Terbaru">
+              🔔 <span id="notif-badge" class="notif-dot hidden">0</span>
+            </button>
+            <div class="notif-dropdown-menu hidden" id="notif-dropdown">
+              <div class="notif-header">
+                <strong>Notifikasi Terbaru</strong>
+                <small id="notif-subtitle">0 pemberitahuan</small>
+              </div>
+              <div id="notif-list-body" class="notif-list-body"></div>
+            </div>
+          </div>
+
+          <div class="profile-dropdown-wrap">
+            <button class="profile-pill-btn" id="profile-menu-trigger" type="button">
+              <span class="avatar-circle">👤</span>
+              <div class="profile-text">
+                <strong id="user-display-name">-</strong>
+                <small id="user-display-wilayah">-</small>
+              </div>
+              <span class="chevron">⌄</span>
+            </button>
+
+            <div class="profile-dropdown-menu hidden" id="profile-dropdown">
+              <div class="dropdown-info">
+                <span id="user-badge-role" class="role-pill">-</span>
+                <p id="user-display-jabatan">-</p>
+              </div>
+              <hr />
+              <button type="button" id="btn-open-change-pass" class="dropdown-logout-btn" style="color:#0f172a;background:#f1f5f9;margin-bottom:6px;">🔑 Ubah Password Saya</button>
+              <button type="button" id="btn-logout" class="dropdown-logout-btn">🚪 Keluar / Logout Sesi</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <nav class="topbar-nav-row" id="nav-menu">
+        <button class="c-nav-item active" data-view="view-rencana">
+          <span class="nav-ico">📋</span> Dashboard ID &amp; Rencana
+        </button>
+        <button class="c-nav-item" data-view="view-realisasi">
+          <span class="nav-ico">⏱️</span> Realisasi Lembur
+        </button>
+        <button class="c-nav-item" data-view="view-approved">
+          <span class="nav-ico">✅</span> Approved SPPL (Final)
+        </button>
+        <button class="c-nav-item sakit-itd-only hidden" data-view="view-sakit-itd">
+          <span class="nav-ico">🏥</span> Dashboard Sakit &amp; ITD <span id="badge-sakit-itd-nav" class="notif-dot-inline hidden">0</span>
+        </button>
+        <button class="c-nav-item personalia-only hidden" data-view="view-master-karyawan">
+          <span class="nav-ico">👥</span> Kelola Data Karyawan
+        </button>
+        <button class="c-nav-item admin-only hidden" data-view="view-admin">
+          <span class="nav-ico">⚙️</span> Manajemen Akses &amp; Trial
+        </button>
+      </nav>
+    </header>
+
+    <main class="main-container">
+      <!-- ================= VIEW A: DASHBOARD STATUS ID & RENCANA LEMBUR ================= -->
+      <section id="view-rencana" class="view-section">
+        <div class="section-header">
+          <div>
+            <h2>Dashboard Status ID &amp; Rencana Lembur</h2>
+            <p>Pantau progres persetujuan berjenjang tiap ID Rencana (Klik ID Rencana untuk melihat pop-up alur approval)</p>
+          </div>
+          <button id="btn-open-rencana" class="btn btn-primary hidden">+ Buat Rencana Baru</button>
+        </div>
+
+        <div class="filter-bar">
+          <input type="date" id="filter-rencana-date" />
+          <select id="filter-rencana-status">
+            <option value="ALL">Semua Status</option>
+            <option value="PENDING">Menunggu Approval</option>
+            <option value="APPROVED">Approved Final (MM/Askep)</option>
+            <option value="REJECTED">Ditolak (Rejected)</option>
+          </select>
+          <button class="btn btn-secondary" onclick="renderRencanaList()">Terapkan Filter</button>
+          <button class="btn btn-secondary" onclick="document.getElementById('filter-rencana-date').value=''; renderRencanaList();">Tampilkan Semua Tanggal</button>
+        </div>
+
+        <!-- TABEL DASHBOARD STATUS ID RENCANA -->
+        <div id="rencana-status-dashboard" class="panel-box" style="margin-bottom:18px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+            <div>
+              <h3 style="margin:0;font-size:1.05rem;">Monitoring Alur Pengajuan per ID Rencana</h3>
+              <small class="text-muted">Klik tombol biru <strong>ID Rencana</strong> untuk melihat pop-up diagram status persetujuan.</small>
+            </div>
+            <div id="rencana-kpi-summary" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID Rencana (Klik Status)</th>
+                  <th>Tanggal</th>
+                  <th>Mill &amp; Dept</th>
+                  <th>Diajukan Oleh</th>
+                  <th>Personil</th>
+                  <th>Status Rencana</th>
+                  <th>Status Realisasi</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="rencana-dashboard-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ================= VIEW B: REALISASI LEMBUR ================= -->
+      <section id="view-realisasi" class="view-section hidden">
+        <div class="section-header">
+          <div>
+            <h2>Realisasi Lembur (Revisi dari ID Rencana)</h2>
+            <p>Batas pengajuan maksimal <strong>H+1 pukul 09:00</strong> | Batas Approval Asisten maksimal <strong>H+1 pukul 10:00</strong></p>
+          </div>
+          <button id="btn-open-realisasi" class="btn btn-primary hidden">+ Ajukan Realisasi dari Rencana</button>
+        </div>
+
+        <!-- KOTAK OTOMATIS ID RENCANA YANG SUDAH APPROVED MM -->
+        <div id="ready-for-realisasi-section" class="panel-box hidden" style="margin-bottom:18px;border-color:#93c5fd;background:#eff6ff;">
+          <div style="margin-bottom:10px;">
+            <h3 style="margin:0;font-size:1.02rem;color:#1e3a8a;">⚡ Rencana Approved MM — Klik Kotak untuk Lanjut Isi Realisasi Lembur</h3>
+            <small style="color:#1d4ed8;">ID Rencana yang telah disetujui MM / Askep otomatis muncul di bawah ini. Klik kartu untuk langsung membuka form Realisasi.</small>
+          </div>
+          <div id="ready-for-realisasi-cards" class="card-grid"></div>
+        </div>
+
+        <div class="filter-bar">
+          <input type="date" id="filter-realisasi-date" />
+          <select id="filter-realisasi-status">
+            <option value="ALL">Semua Status</option>
+            <option value="PENDING">Menunggu Approval</option>
+            <option value="APPROVED">Approved Final (MM/Askep)</option>
+            <option value="REJECTED">Ditolak (Rejected)</option>
+          </select>
+          <button class="btn btn-secondary" onclick="renderRealisasiList()">Terapkan Filter</button>
+          <button class="btn btn-secondary" onclick="document.getElementById('filter-realisasi-date').value=''; renderRealisasiList();">Tampilkan Semua Tanggal</button>
+        </div>
+
+        <div id="realisasi-list-container" class="card-grid"></div>
+      </section>
+
+      <!-- ================= VIEW C: APPROVED SPPL (FINAL) ================= -->
+      <section id="view-approved" class="view-section hidden">
+        <div class="section-header">
+          <div>
+            <h2>Approved SPPL (Final Disetujui MM / Askep)</h2>
+            <p>Rekap perbandingan Rencana vs. Realisasi &amp; Data Olah/Shift/NPH terhubung otomatis ke Google Sheets</p>
+          </div>
+          <button id="btn-export-excel" class="btn btn-success">📥 Download Excel (.xlsx)</button>
+        </div>
+
+        <div class="filter-bar">
+          <label for="filter-approved-date"><strong>Tanggal Lembur:</strong></label>
+          <input type="date" id="filter-approved-date" />
+          <select id="filter-approved-mill">
+            <option value="ALL">Semua Mill (Sesuai Hak Akses)</option>
+          </select>
+          <select id="filter-approved-dept">
+            <option value="ALL">Semua Departemen</option>
+          </select>
+          <button class="btn btn-primary" onclick="renderApprovedTable()">Tampilkan Data</button>
+          <button class="btn btn-secondary" onclick="document.getElementById('filter-approved-date').value=''; renderApprovedTable();">Semua Tanggal</button>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table" id="approved-table">
+            <thead>
+              <tr>
+                <th>EmployeeNo</th>
+                <th>Nama_Karyawan</th>
+                <th>Department</th>
+                <th>Position</th>
+                <th>Code</th>
+                <th>Mill_Code</th>
+                <th>Jam_Mulai_Rencana</th>
+                <th>Jam_Selesai_Rencana</th>
+                <th>Total_Jam_Rencana</th>
+                <th>Detail_Rencana_Pekerjaan</th>
+                <th>Jam_Mulai_Realisasi</th>
+                <th>Jam_Selesai_Realisasi</th>
+                <th>Total_Jam_Realisasi</th>
+                <th>Detail_Realisasi_Pekerjaan</th>
+                <th>Olah (Mulai-Selesai | Ops)</th>
+                <th>Shift (Mulai-Selesai)</th>
+                <th>NPH (Status | Jam | Total)</th>
+                <th>Approved_MM_At</th>
+              </tr>
+            </thead>
+            <tbody id="approved-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ================= VIEW C2: DASHBOARD SURAT SAKIT (S) & ITD (PERSONALIA & KTU) ================= -->
+      <section id="view-sakit-itd" class="view-section hidden">
+        <div class="section-header">
+          <div>
+            <h2>Dashboard Verifikasi Surat Sakit (S) &amp; Izin Tidak Dibayar (ITD)</h2>
+            <p>Otomatis muncul dari seluruh Departemen setelah Rencana &amp; Realisasi selesai. Personalia wajib upload lampiran &amp; KTU wajib melakukan Approval untuk kelengkapan Payroll.</p>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <input type="date" id="filter-sakit-date" />
+          <select id="filter-sakit-jenis">
+            <option value="ALL">Semua Jenis (S, ITD &amp; CT)</option>
+            <option value="S">S (Sakit)</option>
+            <option value="ITD">ITD (Izin Tidak Dibayar)</option>
+            <option value="CT">CT (Cuti)</option>
+          </select>
+          <select id="filter-sakit-status">
+            <option value="ALL">Semua Status Verifikasi</option>
+            <option value="Wajib Attachment Dokumen">Wajib Attachment Dokumen</option>
+            <option value="Pending Approval KTU">Pending Approval KTU</option>
+            <option value="Approved KTU">Approved KTU (Siap Payroll)</option>
+            <option value="Rejected KTU">Ditolak KTU (Upload Ulang)</option>
+          </select>
+          <button class="btn btn-primary" onclick="renderSakitItdDashboard()">Terapkan Filter</button>
+          <button class="btn btn-secondary" onclick="document.getElementById('filter-sakit-date').value=''; renderSakitItdDashboard();">Semua Tanggal</button>
+        </div>
+
+        <div class="panel-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+            <h3 style="margin:0;font-size:1.02rem;">Daftar Karyawan Sakit (S) &amp; ITD Lintas Departemen</h3>
+            <div id="sakit-itd-kpi" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Tanggal</th>
+                  <th>Mill &amp; Dept</th>
+                  <th>NIK &amp; Nama Karyawan</th>
+                  <th>Kategori</th>
+                  <th>Keterangan</th>
+                  <th>Lampiran Bukti (Surat Sakit / ITD)</th>
+                  <th>Status Approval KTU</th>
+                  <th>Aksi Personalia / KTU</th>
+                </tr>
+              </thead>
+              <tbody id="sakit-itd-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= VIEW D: KELOLA DATA MASTER KARYAWAN (PERSONALIA & ADMIN) ================= -->
+      <section id="view-master-karyawan" class="view-section hidden">
+        <div class="section-header">
+          <div>
+            <h2>Kelola Data Master Karyawan</h2>
+            <p>Tambah karyawan baru atau nonaktifkan karyawan yang sudah keluar (otomatis tersimpan ke Database &amp; Google Sheets)</p>
+          </div>
+        </div>
+
+        <div class="panel-box" style="margin-bottom:18px;">
+          <h3 style="margin-bottom:12px;">+ Input Karyawan Baru ke Data_Master</h3>
+          <form id="form-add-karyawan">
+            <div class="form-row">
+              <div class="form-group">
+                <label>EmployeeNo (NIK) *</label>
+                <input type="text" id="emp-new-nik" placeholder="Contoh: K090260101001" required />
+              </div>
+              <div class="form-group">
+                <label>Nama Karyawan *</label>
+                <input type="text" id="emp-new-nama" placeholder="Nama lengkap sesuai KTP" required />
+              </div>
+              <div class="form-group">
+                <label>Mill Code *</label>
+                <select id="emp-new-mill" required></select>
+              </div>
+              <div class="form-group">
+                <label>Code Departemen *</label>
+                <select id="emp-new-code" onchange="syncDeptFromSelectedCode()" required>
+                  <option value="PR001">PR001 (PROSES 1)</option>
+                  <option value="PR002">PR002 (PROSES 2)</option>
+                  <option value="KC001">KC001 (KCP)</option>
+                  <option value="LB001">LB001 (LABORATORIUM)</option>
+                  <option value="LB002">LB002 (SORTASI)</option>
+                  <option value="KM001">KM001 (KEAMANAN)</option>
+                  <option value="MT001">MT001 (BENGKEL)</option>
+                  <option value="KT001">KT001 (KANTOR)</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Department (Otomatis dari Code)</label>
+                <input type="text" id="emp-new-dept" value="PROSES 1" readonly />
+              </div>
+              <div class="form-group">
+                <label>Position / Jabatan *</label>
+                <input type="text" id="emp-new-pos" placeholder="Contoh: OPR-MESIN / KERANI / SATPAM" required />
+              </div>
+              <div class="form-group">
+                <label>Status Karyawan</label>
+                <select id="emp-new-status">
+                  <option value="Aktif">Aktif</option>
+                  <option value="Tidak Aktif">Tidak Aktif</option>
+                </select>
+              </div>
+              <div class="form-group" style="display:flex;align-items:flex-end;">
+                <button type="submit" class="btn btn-primary btn-block">💾 Simpan Karyawan Baru</button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <div class="panel-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+            <h3 style="margin:0;">Daftar Karyawan di Wilayah Anda</h3>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <input type="text" id="filter-emp-search" placeholder="Cari NIK atau Nama..." onkeyup="renderMasterKaryawanTable()" style="min-width:200px;" />
+              <select id="filter-emp-status" onchange="renderMasterKaryawanTable()">
+                <option value="ALL">Semua Status</option>
+                <option value="Aktif">Aktif</option>
+                <option value="Tidak Aktif">Tidak Aktif</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>EmployeeNo (NIK)</th>
+                  <th>Nama Karyawan</th>
+                  <th>Mill</th>
+                  <th>Code</th>
+                  <th>Department</th>
+                  <th>Position</th>
+                  <th>Status</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="master-karyawan-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= VIEW E: ADMIN MASTER, MONITOR USER & HAPUS TRIAL ================= -->
+      <section id="view-admin" class="view-section hidden">
+        <div class="section-header">
+          <div>
+            <h2>Manajemen Akses, Password User &amp; Pembersihan Data Trial</h2>
+            <p>Sinkronisasi dengan Google Sheets <strong>Database_SPPL_Mill_V6</strong></p>
+          </div>
+        </div>
+
+        <div class="admin-grid">
+          <div class="panel-box">
+            <h3>1. Sinkronisasi Google Sheets &amp; Import Excel</h3>
+            <p class="text-muted">Setiap perubahan karyawan atau password user otomatis tersinkron ke Google Sheets.</p>
+            <div style="margin-bottom:14px;">
+              <button type="button" class="btn btn-primary" onclick="syncFromGoogleSheets(true)">🔄 Tarik Pembaruan Data_Master &amp; Users dari Google Sheets</button>
+            </div>
+            <hr style="margin:12px 0;" />
+            <div class="form-group">
+              <label>Import Manual File Users (.xlsx / .csv)</label>
+              <input type="file" id="import-users-file" accept=".csv,.xlsx,.xls" />
+            </div>
+            <div class="form-group">
+              <label>Import Manual File Data_Master Karyawan (.xlsx / .csv)</label>
+              <input type="file" id="import-karyawan-file" accept=".csv,.xlsx,.xls" />
+            </div>
+          </div>
+
+          <div class="panel-box" style="border-color:#fecaca;background:#fffafa;">
+            <h3 style="color:#991b1b;">2. Hapus Data Transaksi Trial (Sebelum Go-Live)</h3>
+            <p class="text-muted">Gunakan tombol di bawah untuk mengosongkan seluruh pengajuan Rencana, Realisasi, Approved SPPL, dan Dokumen Sakit/ITD hasil uji coba.</p>
+            <div style="display:flex;flex-direction:column;gap:10px;margin-top:12px;">
+              <button type="button" class="btn btn-danger" onclick="adminPurgeAllTrialData()">🗑️ Kosongkan Semua Data Transaksi Trial</button>
+            </div>
+          </div>
+
+          <div class="panel-box" style="grid-column:1/-1;">
+            <h3>3. Monitor Seluruh Akun User, Password &amp; Perangkat Aktif</h3>
+            <p class="text-muted">Admin dapat melihat password terbaru, mereset password user (otomatis update ke Google Sheets), dan mengeluarkan (kick) user yang sedang login.</p>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>User ID</th>
+                    <th>Nama Lengkap</th>
+                    <th>Role / Jabatan</th>
+                    <th>Wilayah (Mill / Dept)</th>
+                    <th>Password Saat Ini</th>
+                    <th>Status Login &amp; Device ID</th>
+                    <th>Aksi Admin</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-users-monitor-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ================= MODAL 1: FORM RENCANA LEMBUR (100% KARYAWAN AKTIF) ================= -->
+  <div id="modal-rencana" class="modal hidden">
+    <div class="modal-content modal-xl">
+      <div class="modal-header">
+        <h3 id="modal-rencana-title">Form Rencana Kerja &amp; Lembur (Seluruh Karyawan Aktif)</h3>
+        <button class="btn-close" onclick="closeModal('modal-rencana')">&times;</button>
+      </div>
+      <form id="form-rencana">
+        <div class="form-row">
+          <div class="form-group">
+            <label>Mill Code</label>
+            <select id="rencana-mill" onchange="onRencanaWilayahChange()"></select>
+          </div>
+          <div class="form-group">
+            <label>Department</label>
+            <select id="rencana-dept" onchange="onRencanaWilayahChange()"></select>
+          </div>
+          <div class="form-group">
+            <label>Tanggal *</label>
+            <input type="date" id="rencana-tanggal" required />
+          </div>
+        </div>
+
+        <div class="subtable-header">
+          <h4>Seluruh Karyawan Aktif Department Terpilih (<span id="rencana-emp-count">0</span> Orang)</h4>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="onRencanaWilayahChange()">🔄 Muat Ulang Daftar Karyawan Aktif</button>
+        </div>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>No</th>
+                <th style="min-width:135px;">NIK (EmployeeNo)</th>
+                <th style="min-width:190px;">Nama Karyawan</th>
+                <th style="min-width:165px;">Status Kehadiran / Lembur</th>
+                <th id="th-rencana-jenis-cuti" style="display:none; min-width:210px; background:#fef3c7; color:#92400e;">Jenis Cuti (CT)</th>
+                <th>Jam Mulai</th>
+                <th>Jam Selesai</th>
+                <th>Total (JJ:MM)</th>
+                <th style="min-width:260px;">Detail Pekerjaan (Wajib u/ LEMBUR, HK, &amp; Cuti Khusus)</th>
+              </tr>
+            </thead>
+            <tbody id="rencana-detail-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('modal-rencana')">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan &amp; Ajukan Rencana</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL 2: FORM REALISASI LEMBUR (REVISI DARI ID RENCANA) ================= -->
+  <div id="modal-realisasi" class="modal hidden">
+    <div class="modal-content modal-xl">
+      <div class="modal-header">
+        <h3>Form Realisasi Lembur (Revisi Langsung dari ID Rencana Approved)</h3>
+        <button class="btn-close" onclick="closeModal('modal-realisasi')">&times;</button>
+      </div>
+      <form id="form-realisasi">
+        <div class="form-row">
+          <div class="form-group">
+            <label>ID Rencana (Sudah Approved MM/Askep) *</label>
+            <select id="realisasi-pilih-rencana" required></select>
+          </div>
+          <div class="form-group">
+            <label>Tanggal Lembur</label>
+            <input type="text" id="realisasi-tanggal" readonly />
+          </div>
+          <div class="form-group">
+            <label>Status Cutoff Pengajuan (Maks H+1 09:00)</label>
+            <input type="text" id="realisasi-cutoff-info" readonly />
+          </div>
+        </div>
+
+        <div id="panel-olah-shift-nph" class="panel-box hidden" style="background:#f8fafc;border:1px solid #cbd5e1;margin-bottom:14px;padding:12px;">
+          <h4 style="margin-top:0;margin-bottom:10px;color:#0f172a;">⚙️ Data Operasional Pabrik (Wajib Diisi Manual — Ketik misal 0700 → 07:00)</h4>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Jam Mulai Olah *</label>
+              <input type="text" inputmode="numeric" maxlength="5" id="rea-mulai-olah" placeholder="__:__" oninput="handleQuickTimeMask(this)" onblur="finalizePanelTime(this)" style="text-align:center;font-weight:700;" />
+            </div>
+            <div class="form-group">
+              <label>Jam Selesai Olah *</label>
+              <input type="text" inputmode="numeric" maxlength="5" id="rea-selesai-olah" placeholder="__:__" oninput="handleQuickTimeMask(this)" onblur="finalizePanelTime(this)" style="text-align:center;font-weight:700;" />
+            </div>
+            <div class="form-group">
+              <label>Jam Operasional (JJ:MM)</label>
+              <input type="text" id="rea-jam-operasional" placeholder="__:__" readonly style="text-align:center;font-weight:bold;background:#e2e8f0;" />
+            </div>
+            <div class="form-group">
+              <label>Jam Mulai Shift *</label>
+              <input type="text" inputmode="numeric" maxlength="5" id="rea-mulai-shift" placeholder="__:__" oninput="handleQuickTimeMask(this)" onblur="finalizePanelTime(this)" style="text-align:center;font-weight:700;" />
+            </div>
+            <div class="form-group">
+              <label>Jam Selesai Shift *</label>
+              <input type="text" inputmode="numeric" maxlength="5" id="rea-selesai-shift" placeholder="__:__" oninput="handleQuickTimeMask(this)" onblur="finalizePanelTime(this)" style="text-align:center;font-weight:700;" />
+            </div>
+          </div>
+
+          <div class="form-row" style="margin-top:8px;">
+            <div class="form-group">
+              <label>Status NPH *</label>
+              <select id="rea-status-nph" onchange="toggleNphInputs()">
+                <option value="Tidak Ada NPH">Tidak Ada NPH</option>
+                <option value="Ada NPH">Ada NPH</option>
+              </select>
+            </div>
+            <div class="form-group nph-time-field hidden">
+              <label>Jam Mulai NPH *</label>
+              <input type="text" inputmode="numeric" maxlength="5" id="rea-mulai-nph" placeholder="__:__" oninput="handleQuickTimeMask(this)" onblur="finalizePanelTime(this)" style="text-align:center;font-weight:700;" />
+            </div>
+            <div class="form-group nph-time-field hidden">
+              <label>Jam Selesai NPH *</label>
+              <input type="text" inputmode="numeric" maxlength="5" id="rea-selesai-nph" placeholder="__:__" oninput="handleQuickTimeMask(this)" onblur="finalizePanelTime(this)" style="text-align:center;font-weight:700;" />
+            </div>
+            <div class="form-group nph-time-field hidden">
+              <label>Total Jam NPH (JJ:MM)</label>
+              <input type="text" id="rea-total-nph" placeholder="__:__" readonly style="text-align:center;font-weight:bold;background:#fef3c7;color:#92400e;" />
+            </div>
+          </div>
+        </div>
+
+        <div class="subtable-header">
+          <h4>Revisi Rincian Aktual Karyawan dari ID Rencana (Isi 00:00 jika tidak lembur)</h4>
+        </div>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+            <tr>
+              <th>NIK (EmployeeNo)</th>
+              <th>Nama Karyawan</th>
+              <th>Status / Revisi</th>
+              <th>Mulai Aktual</th>
+              <th>Selesai Aktual</th>
+              <th>Total (JJ:MM)</th>
+              <th>Detail Pekerjaan Aktual</th>
+            </tr>
+          </thead>
+            <tbody id="realisasi-detail-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('modal-realisasi')">Batal</button>
+          <button type="submit" class="btn btn-primary" id="btn-submit-realisasi">Ajukan Realisasi</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL 3: DETAIL, REVISI BERJENJANG & APPROVAL ================= -->
+  <div id="modal-detail" class="modal hidden">
+    <div class="modal-content modal-xl">
+      <div class="modal-header">
+        <h3 id="modal-detail-title">Detail, Revisi &amp; Persetujuan SPPL</h3>
+        <button class="btn-close" onclick="closeModal('modal-detail')">&times;</button>
+      </div>
+      <div id="modal-detail-body"></div>
+      <div id="modal-detail-actions" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL 4: UBAH PASSWORD SENDIRI ================= -->
+  <div id="modal-change-password" class="modal hidden">
+    <div class="modal-content" style="max-width:420px;">
+      <div class="modal-header">
+        <h3>🔑 Ubah Password Akun</h3>
+        <button class="btn-close" onclick="closeModal('modal-change-password')">&times;</button>
+      </div>
+      <form id="form-change-password">
+        <div class="form-group">
+          <label>Password Lama *</label>
+          <input type="password" id="cp-old-pass" required />
+        </div>
+        <div class="form-group">
+          <label>Password Baru *</label>
+          <input type="password" id="cp-new-pass" required />
+        </div>
+        <div class="form-group">
+          <label>Konfirmasi Password Baru *</label>
+          <input type="password" id="cp-confirm-pass" required />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('modal-change-password')">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan Password Baru</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL 5: UPLOAD ATTACHMENT SURAT SAKIT & ITD ================= -->
+  <div id="modal-upload-sakit" class="modal hidden">
+    <div class="modal-content" style="max-width:520px;">
+      <div class="modal-header">
+        <h3 id="modal-upload-sakit-title">📎 Upload Lampiran Surat Sakit / ITD</h3>
+        <button class="btn-close" onclick="closeModal('modal-upload-sakit')">&times;</button>
+      </div>
+      <form id="form-upload-sakit">
+        <input type="hidden" id="upload-sakit-doc-id" />
+        <div id="upload-sakit-info" style="background:#f8fafc;padding:10px;border-radius:8px;margin-bottom:12px;font-size:0.84rem;"></div>
+        <div class="form-group">
+          <label>Pilih File Bukti Surat Dokter / Form ITD (Gambar JPG/PNG atau PDF) *</label>
+          <input type="file" id="upload-sakit-file" accept="image/*,.pdf" required />
+        </div>
+        <div class="form-group">
+          <label>Catatan Tambahan Personalia (Opsional)</label>
+          <input type="text" id="upload-sakit-note" placeholder="Contoh: Surat keterangan dokter klinik tanggal..." />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('modal-upload-sakit')">Batal</button>
+          <button type="submit" class="btn btn-primary">📤 Upload &amp; Kirim ke KTU</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    document.getElementById("profile-menu-trigger").addEventListener("click", (e) => {
+      e.stopPropagation();
+      document.getElementById("notif-dropdown").classList.add("hidden");
+      document.getElementById("profile-dropdown").classList.toggle("hidden");
+    });
+
+    document.getElementById("notif-menu-trigger").addEventListener("click", (e) => {
+      e.stopPropagation();
+      document.getElementById("profile-dropdown").classList.add("hidden");
+      document.getElementById("notif-dropdown").classList.toggle("hidden");
+    });
+
+    document.addEventListener("click", () => {
+      document.getElementById("profile-dropdown").classList.add("hidden");
+      document.getElementById("notif-dropdown").classList.add("hidden");
+    });
+
+    document.getElementById("notif-dropdown").addEventListener("click", (e) => {
+      e.stopPropagation();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        document.getElementById("global-search-input").focus();
+      }
+    });
+
+    window.switchView = function (target) {
+      document.querySelectorAll(".c-nav-item").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll(`[data-view="${target}"]`).forEach((b) => b.classList.add("active"));
+      document.querySelectorAll(".view-section").forEach((sec) => sec.classList.add("hidden"));
+      document.getElementById(target)?.classList.remove("hidden");
+    };
+
+    document.querySelectorAll(".c-nav-item").forEach((btn) => {
+      btn.addEventListener("click", () => switchView(btn.dataset.view));
+    });
+  </script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
