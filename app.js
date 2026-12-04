@@ -6,7 +6,7 @@ import {
 // =========================================================================
 // 0. KONFIGURASI URL APPS SCRIPT (/exec) & DAFTAR 20 MILL + 8 DEPARTMENT
 // =========================================================================
-const GOOGLE_SHEETS_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbzUrb174DN4iriK43Wy_z5M-NZyTRms2zTw-rSrq6sIMGaTqH7G9nRSd7h3aFjSI9E/exec";
+const GOOGLE_SHEETS_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbxMCHDdRLG0cTeeTQ0O7BXSrj1mupXbs7hUVM37jr4oNdT9UJFgFV_ZpinzvGBLJsOikA/exec";
 
 const ALL_20_MILLS = [
   "K05", "K06", "K07", "K09", "K10", "K11", "K12", "K13", "K14", "K15",
