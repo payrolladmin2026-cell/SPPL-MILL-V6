@@ -1099,8 +1099,11 @@ document.getElementById("btn-open-rencana")?.addEventListener("click", () => {
   millSel.disabled = availableMills.length === 1;
 
   window.onRencanaWilayahChange = function () {
-    const isAllDept = String(currentUser.Department || "").toUpperCase() === "ALL";
-    const availableDepts = isAllDept ? ALL_8_DEPARTMENTS : [String(currentUser.Department || "KANTOR").toUpperCase()];
+    const isPersonaliaNonAdmin = isPersonaliaUser(currentUser) && String(currentUser.Role || "").toLowerCase() !== "admin";
+const isAllDept = !isPersonaliaNonAdmin && String(currentUser.Department || "").toUpperCase() === "ALL";
+const availableDepts = isPersonaliaNonAdmin
+  ? ["KANTOR"]
+  : (isAllDept ? ALL_8_DEPARTMENTS : [String(currentUser.Department || "KANTOR").toUpperCase()]);
 
     const prevDept = deptSel.value;
     deptSel.innerHTML = availableDepts.map(d => `<option value="${d}" ${d === prevDept ? "selected" : ""}>${d}</option>`).join("");
