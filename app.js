@@ -299,8 +299,13 @@ function canAccessMill(user, targetMill) {
 }
 
 function canAccessDept(user, targetDept) {
-  if (!user.Department || String(user.Department).toUpperCase() === "ALL") return true;
-  if (isPersonaliaUser(user) || user.Role === "KTU" || user.Role === "MM" || user.Role === "Askep" || user.Role === "Payroll") return true;
+  if (!user.Department || String(user.Department).toUpperCase() === "ALL") {
+    if (isPersonaliaUser(user) && String(user.Role || "").toLowerCase() !== "admin") {
+      return String(targetDept || "").trim().toUpperCase() === "KANTOR";
+    }
+    return true;
+  }
+  if (user.Role === "KTU" || user.Role === "MM" || user.Role === "Askep" || user.Role === "Payroll") return true;
   return String(user.Department).toUpperCase() === String(targetDept).toUpperCase();
 }
 
@@ -2190,7 +2195,7 @@ window.renderApprovedTable = function () {
 
   const rows = allApproved.filter(r => {
     if (!canAccessMill(currentUser, r.Mill_Code)) return false;
-    if (!canAccessDept(currentUser, r.Department)) return false;
+    if (!isPersonaliaUser(currentUser) && !canAccessDept(currentUser, r.Department)) return false;
     if (dateVal && r.Tanggal_Lembur !== dateVal) return false;
     if (millFilter !== "ALL" && r.Mill_Code !== millFilter) return false;
     if (deptFilter !== "ALL" && String(r.Department).toUpperCase() !== deptFilter) return false;
