@@ -3,7 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SPPL Mill V6 — Sistem Perencanaan & Realisasi Lembur</title>
+  <!-- PWA Manifest & Ikon -->
+  <link rel="manifest" href="./manifest.json">
+  <meta name="theme-color" content="#198754">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="SPPL Mill">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <title>SPPL Mill V7 - Sistem Perencanaan & Realisasi Lembur</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌴</text></svg>">
   <link rel="stylesheet" href="style.css" />
   <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
@@ -14,14 +22,14 @@
   <section id="login-screen" class="login-wrapper">
     <div class="login-card">
       <div class="login-header">
-        <span class="badge-version">SPPL MILL V6</span>
+        <span class="badge-version">SPPL MILL V7</span>
         <h1>Portal Manajemen Lembur</h1>
         <p>Sistem Perencanaan &amp; Realisasi Lembur (20 Mill)</p>
       </div>
       <form id="login-form">
         <div class="form-group">
           <label for="login-userid">User ID</label>
-          <input type="text" id="login-userid" placeholder="Contoh: ADM01 / K10_L0_P1" required autocomplete="username" />
+          <input type="text" id="login-userid" placeholder="Contoh: K10_MDP1 / K10_L0_P1" required autocomplete="username" />
         </div>
         <div class="form-group">
           <label for="login-password">Password</label>
@@ -115,8 +123,8 @@
         <button class="c-nav-item personalia-only hidden" data-view="view-master-karyawan">
           <span class="nav-ico">👥</span> Kelola Data Karyawan
         </button>
-        <button class="c-nav-item admin-only hidden" data-view="view-admin">
-          <span class="nav-ico">⚙️</span> Manajemen Akses &amp; Trial
+        <button class="c-nav-item admin-or-payroll-only hidden" data-view="view-admin">
+          <span class="nav-ico">⚙️</span> Monitor Sesi &amp; Akses
         </button>
       </nav>
     </header>
@@ -158,9 +166,9 @@
               <thead>
                 <tr>
                   <th>ID Rencana (Klik Status)</th>
-                  <th>Tanggal</th>
+                  <th>Tanggal Lembur</th>
                   <th>Mill &amp; Dept</th>
-                  <th>Diajukan Oleh</th>
+                  <th>Diajukan Oleh (PJ)</th>
                   <th>Personil</th>
                   <th>Status Rencana</th>
                   <th>Status Realisasi</th>
@@ -179,7 +187,7 @@
         <div class="section-header">
           <div>
             <h2>Realisasi Lembur (Revisi dari ID Rencana)</h2>
-            <p>Batas pengajuan maksimal <strong>H+1 pukul 09:00</strong> | Batas Approval Asisten maksimal <strong>H+1 pukul 10:00</strong></p>
+            <p>Batas pengajuan PJ maksimal <strong>H+1 pukul 09:00</strong> | Batas Approval Asisten maksimal <strong>H+1 pukul 10:00</strong></p>
           </div>
           <button id="btn-open-realisasi" class="btn btn-primary hidden">+ Ajukan Realisasi dari Rencana</button>
         </div>
@@ -213,9 +221,12 @@
         <div class="section-header">
           <div>
             <h2>Approved SPPL (Final Disetujui MM / Askep)</h2>
-            <p>Rekap perbandingan Rencana vs. Realisasi &amp; Data Olah/Shift/NPH terhubung otomatis ke Google Sheets</p>
+            <p>Rekap gabungan Rencana vs. Realisasi berdasarkan <strong>Tanggal Rencana Lembur</strong> &amp; terhubung otomatis ke Google Sheets</p>
           </div>
-          <button id="btn-export-excel" class="btn btn-success">📥 Download Excel (.xlsx)</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="btn-export-pdf" class="btn btn-danger hidden">🖨️ Export PDF (Per Tanggal &amp; Dept)</button>
+            <button id="btn-export-excel" class="btn btn-success">📥 Download Excel (.xlsx)</button>
+          </div>
         </div>
 
         <div class="filter-bar">
@@ -328,7 +339,7 @@
             <div class="form-row">
               <div class="form-group">
                 <label>EmployeeNo (NIK) *</label>
-                <input type="text" id="emp-new-nik" placeholder="Contoh: K090260101001" required />
+                <input type="text" id="emp-new-nik" placeholder="Contoh: K101261210990120" required />
               </div>
               <div class="form-group">
                 <label>Nama Karyawan *</label>
@@ -407,17 +418,17 @@
         </div>
       </section>
 
-      <!-- ================= VIEW E: ADMIN MASTER, MONITOR USER & HAPUS TRIAL ================= -->
+      <!-- ================= VIEW E: ADMIN & PAYROLL MONITOR USER, KICK SESI & HAPUS TRIAL ================= -->
       <section id="view-admin" class="view-section hidden">
         <div class="section-header">
           <div>
-            <h2>Manajemen Akses, Password User &amp; Pembersihan Data Trial</h2>
-            <p>Sinkronisasi dengan Google Sheets <strong>Database_SPPL_Mill_V6</strong></p>
+            <h2>Monitor Sesi Login, Manajemen Akses &amp; Pembersihan Trial</h2>
+            <p>Sinkronisasi dengan Google Sheets &amp; kontrol perangkat aktif (Admin &amp; Payroll dapat mengeluarkan / Kick Sesi siapa saja yang sedang login)</p>
           </div>
         </div>
 
         <div class="admin-grid">
-          <div class="panel-box">
+          <div class="panel-box admin-only hidden">
             <h3>1. Sinkronisasi Google Sheets &amp; Import Excel</h3>
             <p class="text-muted">Setiap perubahan karyawan atau password user otomatis tersinkron ke Google Sheets.</p>
             <div style="margin-bottom:14px;">
@@ -434,7 +445,7 @@
             </div>
           </div>
 
-          <div class="panel-box" style="border-color:#fecaca;background:#fffafa;">
+          <div class="panel-box admin-only hidden" style="border-color:#fecaca;background:#fffafa;">
             <h3 style="color:#991b1b;">2. Hapus Data Transaksi Trial (Sebelum Go-Live)</h3>
             <p class="text-muted">Gunakan tombol di bawah untuk mengosongkan seluruh pengajuan Rencana, Realisasi, Approved SPPL, dan Dokumen Sakit/ITD hasil uji coba.</p>
             <div style="display:flex;flex-direction:column;gap:10px;margin-top:12px;">
@@ -443,8 +454,11 @@
           </div>
 
           <div class="panel-box" style="grid-column:1/-1;">
-            <h3>3. Monitor Seluruh Akun User, Password &amp; Perangkat Aktif</h3>
-            <p class="text-muted">Admin dapat melihat password terbaru, mereset password user (otomatis update ke Google Sheets), dan mengeluarkan (kick) user yang sedang login.</p>
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
+              <h3 style="margin:0;">Monitor Seluruh Akun User &amp; Perangkat Aktif (Kick Sesi)</h3>
+              <button type="button" class="btn btn-sm btn-secondary" onclick="refreshAllData()">🔄 Segarkan Status Online</button>
+            </div>
+            <p class="text-muted" style="margin-bottom:10px;">Akun <strong>Payroll</strong> &amp; <strong>Admin</strong> dapat mengeluarkan (<strong>Kick Sesi</strong>) siapa saja yang sedang login di perangkat lain agar bisa masuk kembali.</p>
             <div class="table-responsive">
               <table class="data-table">
                 <thead>
@@ -455,7 +469,7 @@
                     <th>Wilayah (Mill / Dept)</th>
                     <th>Password Saat Ini</th>
                     <th>Status Login &amp; Device ID</th>
-                    <th>Aksi Admin</th>
+                    <th>Aksi Admin / Payroll</th>
                   </tr>
                 </thead>
                 <tbody id="admin-users-monitor-tbody"></tbody>
@@ -485,7 +499,7 @@
             <select id="rencana-dept" onchange="onRencanaWilayahChange()"></select>
           </div>
           <div class="form-group">
-            <label>Tanggal *</label>
+            <label>Tanggal Lembur *</label>
             <input type="date" id="rencana-tanggal" required />
           </div>
         </div>
@@ -535,11 +549,11 @@
             <select id="realisasi-pilih-rencana" required></select>
           </div>
           <div class="form-group">
-            <label>Tanggal Lembur</label>
+            <label>Tanggal Lembur (Sesuai Rencana)</label>
             <input type="text" id="realisasi-tanggal" readonly />
           </div>
           <div class="form-group">
-            <label>Status Cutoff Pengajuan (Maks H+1 09:00)</label>
+            <label>Status Cutoff Pengajuan PJ (Maks H+1 09:00)</label>
             <input type="text" id="realisasi-cutoff-info" readonly />
           </div>
         </div>
@@ -727,5 +741,14 @@
     });
   </script>
   <script type="module" src="app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./service-worker.js')
+          .then((reg) => console.log('SPPL Mill PWA siap:', reg.scope))
+          .catch((err) => console.error('PWA gagal:', err));
+      });
+    }
+  </script>
 </body>
 </html>
