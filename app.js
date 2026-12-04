@@ -632,6 +632,7 @@ async function initDashboard() {
 
   if (isPersonalia) {
     initMasterKaryawanForm();
+    initMutasiKaryawanForm();
   }
 
   await loadMasterEmployees();
@@ -2979,7 +2980,126 @@ document.getElementById("form-add-karyawan")?.addEventListener("submit", async (
   await loadMasterEmployees();
   alert(`Karyawan ${nik} — ${nama} berhasil ditambahkan ke Data_Master!`);
 });
+// =========================================================================
+// FITUR MUTASI KARYAWAN LINTAS MILL (CARI NAMA & DROPDOWN NIK)
+// =========================================================================
+window.syncMutasiDeptFromCode = function () {
+  const code = document.getElementById("mutasi-code-tujuan")?.value || "";
+  const deptInput = document.getElementById("mutasi-dept-tujuan");
+  if (deptInput) deptInput.value = resolveDepartmentFromCode(code, "");
+};
 
+function initMutasiKaryawanForm() {
+  const millSel = document.getElementById("mutasi-mill-tujuan");
+  if (!millSel || !currentUser) return;
+  const allowedMills = parseAllowedMills(currentUser.Mill_Code);
+  const mills = allowedMills.includes("ALL") ? ALL_20_MILLS : allowedMills;
+  millSel.innerHTML = mills.map(m => `<option value="${m}">${m}</option>`).join("");
+  window.syncMutasiDeptFromCode();
+}
+
+document.getElementById("mutasi-search-nama")?.addEventListener("input", (e) => {
+  const keyword = String(e.target.value || "").trim().toLowerCase();
+  const nikSel = document.getElementById("mutasi-select-nik");
+  const infoInput = document.getElementById("mutasi-asal-info");
+  if (!nikSel) return;
+
+  if (keyword.length < 2) {
+    nikSel.innerHTML = `<option value="">-- Ketik minimal 2 huruf nama --</option>`;
+    if (infoInput) infoInput.value = "";
+    return;
+  }
+
+  const matches = masterEmployees.filter(emp =>
+    String(emp.Nama_Karyawan || "").toLowerCase().includes(keyword) ||
+    String(emp.EmployeeNo || "").toLowerCase().includes(keyword)
+  );
+
+  if (matches.length === 0) {
+    nikSel.innerHTML = `<option value="">-- Nama tidak ditemukan di Data_Master --</option>`;
+    if (infoInput) infoInput.value = "";
+    return;
+  }
+
+  nikSel.innerHTML = matches.map(emp =>
+    `<option value="${emp.EmployeeNo}">${emp.Nama_Karyawan} — ${emp.EmployeeNo} (Mill ${emp.Mill_Code} | ${emp.Department})</option>`
+  ).join("");
+
+  nikSel.dispatchEvent(new Event("change"));
+});
+
+document.getElementById("mutasi-select-nik")?.addEventListener("change", (e) => {
+  const nik = String(e.target.value || "").trim().toUpperCase();
+  const emp = masterEmployees.find(x => String(x.EmployeeNo || "").trim().toUpperCase() === nik);
+  const infoInput = document.getElementById("mutasi-asal-info");
+  const posInput = document.getElementById("mutasi-pos-tujuan");
+  const codeSel = document.getElementById("mutasi-code-tujuan");
+
+  if (!emp) {
+    if (infoInput) infoInput.value = "";
+    return;
+  }
+
+  if (infoInput) {
+    infoInput.value = `Mill ${emp.Mill_Code} | ${emp.Department} | ${emp.Position} (${emp.Status_Karyawan || "Aktif"})`;
+  }
+  if (posInput && !posInput.value) posInput.value = emp.Position || "";
+  if (codeSel && emp.Code) {
+    codeSel.value = emp.Code;
+    window.syncMutasiDeptFromCode();
+  }
+});
+
+document.getElementById("form-mutasi-karyawan")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const nik = document.getElementById("mutasi-select-nik")?.value.trim().toUpperCase();
+  if (!nik) return alert("Pilih NIK karyawan yang akan dimutasi terlebih dahulu!");
+
+  const empAsal = masterEmployees.find(x => String(x.EmployeeNo || "").trim().toUpperCase() === nik);
+  if (!empAsal) return alert("Data karyawan tidak ditemukan di Data_Master!");
+
+  const millTujuan = document.getElementById("mutasi-mill-tujuan").value.trim().toUpperCase();
+  const codeTujuan = document.getElementById("mutasi-code-tujuan").value.trim().toUpperCase();
+  const deptTujuan = resolveDepartmentFromCode(codeTujuan, "");
+  const posTujuan = document.getElementById("mutasi-pos-tujuan").value.trim().toUpperCase();
+
+  const konfirmasi = confirm(
+    `Konfirmasi Mutasi Karyawan:\n` +
+    `Nama : ${empAsal.Nama_Karyawan}\n` +
+    `NIK  : ${nik}\n` +
+    `Dari : Mill ${empAsal.Mill_Code} (${empAsal.Department})\n` +
+    `Ke   : Mill ${millTujuan} (${deptTujuan} - ${posTujuan})\n\nLanjutkan proses mutasi?`
+  );
+  if (!konfirmasi) return;
+
+  const updatedEmp = {
+    EmployeeNo: nik,
+    Nama_Karyawan: empAsal.Nama_Karyawan,
+    Mill_Code: millTujuan,
+    Department: deptTujuan,
+    Position: posTujuan,
+    Status_Karyawan: "Aktif",
+    Code: codeTujuan,
+    Updated_At: new Date().toISOString()
+  };
+
+  await set(ref(db, `Data_Master/${sanitizeKey(nik)}`), updatedEmp);
+
+  if (GOOGLE_SHEETS_WEBHOOK_URL && GOOGLE_SHEETS_WEBHOOK_URL.startsWith("https://")) {
+    fetch(GOOGLE_SHEETS_WEBHOOK_URL, {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "upsertMaster", employee: updatedEmp })
+    }).catch(err => console.warn("Sync mutasi karyawan ke Sheets:", err));
+  }
+
+  document.getElementById("form-mutasi-karyawan").reset();
+  document.getElementById("mutasi-select-nik").innerHTML = `<option value="">-- Ketik nama karyawan dahulu --</option>`;
+  initMutasiKaryawanForm();
+  await loadMasterEmployees();
+  alert(`Mutasi berhasil! ${empAsal.Nama_Karyawan} (${nik}) kini aktif di Mill ${millTujuan} - ${deptTujuan}.`);
+});
 window.renderMasterKaryawanTable = function () {
   const tbody = document.getElementById("master-karyawan-tbody");
   if (!tbody) return;
