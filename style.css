@@ -648,74 +648,415 @@ input:read-only { background: #f8fafc; color: var(--muted); }
   border-top: 1px solid var(--border);
 }
 
-/* ================= RESPONSIVE HP & TABLET ================= */
+/* =========================================================================
+   MOBILE APP-STYLE RESPONSIVE (RAMAH PENGGUNA HP - LAYAR <= 768PX)
+   ========================================================================= */
 @media (max-width: 768px) {
-  .topbar-upper { padding: 8px 12px; }
-  .global-search-box, .profile-text, .brand-divider { display: none; }
-  .topbar-nav-row { padding: 6px 12px 8px; }
-  .main-container { padding: 12px 12px 48px; }
-  .filter-bar input, .filter-bar select, .filter-bar button { width: 100%; }
-  .section-header .btn { width: 100%; }
-  .modal-content { padding: 14px; border-radius: 10px; }
-  .modal-footer .btn { width: 100%; }
-  .notif-dropdown-menu { right: -45px; width: 320px; }
-}
-/* ================= PENYEMPURNAAN TABEL ROSTER (PC & HP) ================= */
-/* Melebarkan modal-xl agar hampir penuh dari kiri ke kanan layar */
-.modal-xl {
-  max-width: 97vw !important;
-  width: 97vw !important;
-}
+  html, body {
+    max-width: 100vw;
+    overflow-x: hidden;
+    padding-bottom: 82px;
+    background: #f1f5f9;
+  }
 
-#modal-rencana .data-table td {
-  vertical-align: top;
-  white-space: normal;
-}
+  /* 1. Top Header Ringkas & Responsif */
+  .topbar-upper {
+    flex-wrap: wrap !important;
+    padding: 8px 12px !important;
+    gap: 8px !important;
+  }
 
-/* Memastikan dropdown utama & sub-dropdown CT tersusun rapi atas-bawah di dalam kolomnya */
-.status-cell-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 195px;
-  max-width: 215px;
-}
+  .brand-divider,
+  .kbd-shortcut {
+    display: none !important;
+  }
 
-.status-cell-stack select {
-  width: 100% !important;
-}
+  .global-search-box {
+    order: 3;
+    flex: 1 1 100% !important;
+    max-width: 100% !important;
+  }
 
-/* Saat dibuka di layar HP (<= 768px), kolom Nama Karyawan menempel di kiri saat digeser */
-@media (max-width: 768px) {
-  .modal-xl {
-    max-width: 100vw !important;
+  /* Dropdown Notifikasi & Profil Rapi di HP */
+  .notif-dropdown-wrap {
+    position: static !important;
+  }
+
+  .notif-dropdown-menu {
+    position: fixed !important;
+    top: 56px !important;
+    left: 10px !important;
+    right: 10px !important;
+    width: auto !important;
+    max-width: calc(100vw - 20px) !important;
+    max-height: 75vh !important;
+    z-index: 1200 !important;
+  }
+
+  /* 2. Bottom Navigation Bar Menempel di Bawah Layar HP */
+  #nav-menu.topbar-nav-row {
+    position: fixed !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    z-index: 999 !important;
+    background: #ffffff !important;
+    border-top: 1px solid #cbd5e1 !important;
+    box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.08) !important;
+    display: flex !important;
+    justify-content: space-around !important;
+    align-items: stretch !important;
+    padding: 4px 2px !important;
+    margin: 0 !important;
+    gap: 2px !important;
+    overflow-x: auto !important;
+  }
+
+  #nav-menu .c-nav-item:not(.hidden) {
+    flex: 1 1 0 !important;
+    min-width: 60px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    font-size: 0.68rem !important;
+    padding: 6px 4px !important;
+    gap: 3px !important;
+    border-radius: 8px !important;
+    text-align: center !important;
+    line-height: 1.15 !important;
+    white-space: normal !important;
+  }
+
+  #nav-menu .c-nav-item .nav-ico {
+    font-size: 1.15rem !important;
+    margin: 0 !important;
+    display: block !important;
+  }
+
+  /* 3. Tombol "+ Buat Rencana Baru" Jadi Floating Action Button (+) */
+  #btn-open-rencana:not(.hidden) {
+    position: fixed !important;
+    bottom: 78px !important;
+    right: 16px !important;
+    z-index: 998 !important;
+    width: 54px !important;
+    height: 54px !important;
+    border-radius: 50% !important;
+    padding: 0 !important;
+    font-size: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-shadow: 0 6px 16px rgba(29, 78, 216, 0.38) !important;
+  }
+
+  #btn-open-rencana:not(.hidden)::before {
+    content: "+";
+    font-size: 1.9rem;
+    font-weight: 600;
+    line-height: 1;
+    color: #ffffff;
+  }
+
+  /* 4. Filter Bar & Input Anti Auto-Zoom (16px) */
+  .main-container {
+    padding: 10px 12px !important;
+  }
+
+  .filter-bar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  .filter-bar input,
+  .filter-bar select,
+  .filter-bar button {
     width: 100% !important;
   }
 
-  #modal-rencana .data-table th:nth-child(3),
-  #modal-rencana .data-table td:nth-child(3) {
-    position: sticky;
-    left: 0;
+  input[type="text"],
+  input[type="password"],
+  input[type="date"],
+  input[type="time"],
+  input[type="number"],
+  select {
+    font-size: 16px !important; /* Mencegah iOS/Android auto-zoom saat ketik */
+    min-height: 40px;
+  }
+
+  /* 5. Dashboard Rencana: Tabel Jadi Kartu Vertikal Tanpa Geser Samping */
+  #view-rencana table,
+  #view-rencana thead,
+  #view-rencana tbody,
+  #view-rencana th,
+  #view-rencana td,
+  #view-rencana tr {
+    display: block !important;
+    width: 100% !important;
+  }
+
+  #view-rencana thead {
+    display: none !important;
+  }
+
+  #view-rencana tbody tr {
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 12px !important;
+    padding: 12px !important;
+    margin-bottom: 10px !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05) !important;
+  }
+
+  #view-rencana tbody td {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    padding: 5px 0 !important;
+    border: none !important;
+    font-size: 0.84rem !important;
+    text-align: right !important;
+    gap: 8px !important;
+    white-space: normal !important;
+  }
+
+  #view-rencana tbody td:nth-child(1) {
+    justify-content: flex-start !important;
+    border-bottom: 1px solid #f1f5f9 !important;
+    padding-bottom: 8px !important;
+    margin-bottom: 4px !important;
+  }
+  #view-rencana tbody td:nth-child(2)::before { content: "Tanggal"; color: #64748b; font-weight: 500; }
+  #view-rencana tbody td:nth-child(3)::before { content: "Mill & Dept"; color: #64748b; font-weight: 500; }
+  #view-rencana tbody td:nth-child(4)::before { content: "Diajukan Oleh"; color: #64748b; font-weight: 500; }
+  #view-rencana tbody td:nth-child(5)::before { content: "Personil"; color: #64748b; font-weight: 500; }
+  #view-rencana tbody td:nth-child(6)::before { content: "Status Rencana"; color: #64748b; font-weight: 500; }
+  #view-rencana tbody td:nth-child(7)::before { content: "Status Realisasi"; color: #64748b; font-weight: 500; }
+  #view-rencana tbody td:nth-child(8) {
+    border-top: 1px solid #f1f5f9 !important;
+    padding-top: 9px !important;
+    margin-top: 4px !important;
+  }
+  #view-rencana tbody td:nth-child(8) > div { width: 100% !important; }
+  #view-rencana tbody td:nth-child(8) button { flex: 1 1 auto !important; }
+
+  /* 6. Modal Fullscreen Bottom-Sheet di HP */
+  .modal {
+    padding: 0 !important;
+    align-items: flex-end !important;
+  }
+
+  .modal-content {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 94vh !important;
+    max-height: 94vh !important;
+    margin: 0 !important;
+    padding: 14px !important;
+    border-radius: 16px 16px 0 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+  }
+
+  .modal-header {
+    flex-shrink: 0;
+  }
+
+  #modal-detail-body,
+  #modal-rencana form,
+  #modal-realisasi form {
+    flex: 1 1 auto !important;
+    overflow-y: auto !important;
+    padding-bottom: 12px !important;
+  }
+
+  .modal-footer,
+  #modal-detail-actions {
+    flex-shrink: 0;
+    margin-top: 8px !important;
+    padding-top: 10px !important;
     background: #ffffff;
-    z-index: 2;
-    box-shadow: 2px 0 5px rgba(15, 23, 42, 0.08);
   }
 
-  #modal-rencana .data-table th:nth-child(3) {
+  .modal-footer .btn,
+  #modal-detail-actions .btn {
+    flex: 1 1 45% !important;
+  }
+
+  /* 7. TABEL DI DALAM MODAL (DETAIL, RENCANA, REALISASI) JADI KARTU VERTIKAL
+        -> NAMA, JAM MULAI, JAM SELESAI, TOTAL & TOMBOL LANGSUNG TERLIHAT TANPA GESER KIRI-KANAN */
+  #modal-detail .table-responsive,
+  #modal-rencana .table-responsive,
+  #modal-realisasi .table-responsive {
+    border: none !important;
+    background: transparent !important;
+    overflow-x: visible !important;
+  }
+
+  #modal-detail .data-table,
+  #modal-rencana .data-table,
+  #modal-realisasi .data-table {
+    min-width: 100% !important;
+    width: 100% !important;
+    display: block !important;
+    white-space: normal !important;
+  }
+
+  #modal-detail .data-table thead,
+  #modal-rencana .data-table thead,
+  #modal-realisasi .data-table thead {
+    display: none !important;
+  }
+
+  #modal-detail .data-table tbody,
+  #modal-rencana .data-table tbody,
+  #modal-realisasi .data-table tbody {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+    width: 100% !important;
+  }
+
+  #modal-detail .data-table tr,
+  #modal-rencana .data-table tr,
+  #modal-realisasi .data-table tr {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr 0.85fr !important;
+    gap: 8px !important;
+    padding: 12px !important;
+    border: 1.5px solid #cbd5e1 !important;
+    border-radius: 12px !important;
+    background: #ffffff;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    width: 100% !important;
+  }
+
+  #modal-detail .data-table td,
+  #modal-rencana .data-table td,
+  #modal-realisasi .data-table td {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+    border: none !important;
+    padding: 2px 0 !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    white-space: normal !important;
+  }
+
+  /* Judul kecil otomatis di atas tiap kotak saat dibuka di HP (Tanpa ubah app.js) */
+  #modal-detail .data-table td:nth-child(5)::before,
+  #modal-realisasi .data-table td:nth-child(4)::before {
+    content: "JAM MULAI";
+    font-size: 10px;
+    font-weight: 700;
+    color: #64748b;
+    margin-bottom: 2px;
+  }
+
+  #modal-detail .data-table td:nth-child(6)::before,
+  #modal-realisasi .data-table td:nth-child(5)::before {
+    content: "JAM SELESAI";
+    font-size: 10px;
+    font-weight: 700;
+    color: #64748b;
+    margin-bottom: 2px;
+  }
+
+  #modal-detail .data-table td:nth-child(7)::before,
+  #modal-realisasi .data-table td:nth-child(6)::before {
+    content: "TOTAL JAM";
+    font-size: 10px;
+    font-weight: 700;
+    color: #64748b;
+    margin-bottom: 2px;
+  }
+
+  #modal-detail .data-table td:nth-child(8)::before,
+  #modal-realisasi .data-table td:nth-child(7)::before {
+    content: "DETAIL PEKERJAAN";
+    font-size: 10px;
+    font-weight: 700;
+    color: #64748b;
+    margin-bottom: 2px;
+  }
+
+  /* Susunan Grid Modal Detail (9 Kolom) */
+  #modal-detail .data-table td:nth-child(1) { grid-column: 1 / 2; font-size: 12px; color: #64748b; }
+  #modal-detail .data-table td:nth-child(2) { grid-column: 2 / 4; align-items: flex-end !important; font-size: 12px; }
+  #modal-detail .data-table td:nth-child(3) {
+    grid-column: 1 / 4;
+    font-size: 14.5px;
+    font-weight: 700;
+    color: #0f172a;
+    border-bottom: 1px dashed #e2e8f0 !important;
+    padding-bottom: 6px !important;
+  }
+  #modal-detail .data-table td:nth-child(4) { grid-column: 1 / 4; }
+  #modal-detail .data-table td:nth-child(5) { grid-column: 1 / 2; }
+  #modal-detail .data-table td:nth-child(6) { grid-column: 2 / 3; }
+  #modal-detail .data-table td:nth-child(7) {
+    grid-column: 3 / 4;
     background: #f1f5f9;
-    z-index: 3;
+    padding: 4px 6px !important;
+    border-radius: 6px;
+    align-items: center !important;
   }
+  #modal-detail .data-table td:nth-child(8) { grid-column: 1 / 4; }
+  #modal-detail .data-table td:nth-child(9) {
+    grid-column: 1 / 4;
+    border-top: 1px dashed #e2e8f0 !important;
+    padding-top: 8px !important;
+  }
+  #modal-detail .data-table td:nth-child(9) > div:first-child {
+    width: 100%;
+    justify-content: space-between;
+  }
+  #modal-detail .data-table td:nth-child(9) .btn { flex: 1; }
 
-  #modal-rencana .data-table tr[style*="background:#eff6ff"] td:nth-child(3) {
-    background: #eff6ff;
+  /* Susunan Grid Modal Realisasi (7 Kolom) */
+  #modal-realisasi .data-table td:nth-child(1) { grid-column: 1 / 4; font-size: 12px; color: #475569; }
+  #modal-realisasi .data-table td:nth-child(2) {
+    grid-column: 1 / 4;
+    font-size: 14.5px;
+    font-weight: 700;
+    border-bottom: 1px dashed #e2e8f0 !important;
+    padding-bottom: 6px !important;
   }
-}
-.notif-dot-inline {
-  background: var(--danger);
-  color: #fff;
-  font-size: 0.68rem;
-  font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 99px;
-  margin-left: 4px;
+  #modal-realisasi .data-table td:nth-child(3) { grid-column: 1 / 4; }
+  #modal-realisasi .data-table td:nth-child(4) { grid-column: 1 / 2; }
+  #modal-realisasi .data-table td:nth-child(5) { grid-column: 2 / 3; }
+  #modal-realisasi .data-table td:nth-child(6) {
+    grid-column: 3 / 4;
+    background: #f1f5f9;
+    padding: 4px 6px !important;
+    border-radius: 6px;
+    align-items: center !important;
+  }
+  #modal-realisasi .data-table td:nth-child(7) { grid-column: 1 / 4; }
+
+  /* Susunan Grid Modal Rencana (8 atau 9 Kolom) */
+  #modal-rencana .data-table td:nth-child(1) { grid-column: 1 / 2; font-size: 12px; }
+  #modal-rencana .data-table td:nth-child(2) { grid-column: 2 / 4; align-items: flex-end !important; font-size: 12px; }
+  #modal-rencana .data-table td:nth-child(3) {
+    grid-column: 1 / 4;
+    font-size: 14.5px;
+    border-bottom: 1px dashed #e2e8f0 !important;
+    padding-bottom: 6px !important;
+  }
+  #modal-rencana .data-table td:nth-child(n+4) { grid-column: 1 / 4; }
+
+  /* Input jam & teks di dalam kartu modal melebar penuh */
+  #modal-detail .data-table input[type="text"],
+  #modal-rencana .data-table input[type="text"],
+  #modal-realisasi .data-table input[type="text"],
+  #modal-rencana .data-table select,
+  #modal-realisasi .data-table select {
+    width: 100% !important;
+    min-width: 100% !important;
+  }
 }
