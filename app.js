@@ -655,6 +655,7 @@ async function loadMasterEmployees() {
   }
   if (isPersonaliaUser(currentUser)) {
     renderMasterKaryawanTable();
+    populateMutasiPositionsDropdown();
   }
 }
 
@@ -2989,6 +2990,39 @@ window.syncMutasiDeptFromCode = function () {
   if (deptInput) deptInput.value = resolveDepartmentFromCode(code, "");
 };
 
+function populateMutasiPositionsDropdown(selectedPos = "") {
+  const posSel = document.getElementById("mutasi-pos-tujuan");
+  if (!posSel) return;
+
+  const posSet = new Set();
+  masterEmployees.forEach(emp => {
+    const p = String(emp.Position || "").trim().toUpperCase();
+    if (p) posSet.add(p);
+  });
+  if (selectedPos) posSet.add(String(selectedPos).trim().toUpperCase());
+
+  const sortedPositions = Array.from(posSet).sort();
+  posSel.innerHTML =
+    `<option value="">-- Pilih Jabatan / Position --</option>` +
+    sortedPositions.map(p => `<option value="${p}">${p}</option>`).join("") +
+    `<option value="__CUSTOM__">+ Ketik Jabatan Baru Manual...</option>`;
+
+  if (selectedPos) {
+    posSel.value = String(selectedPos).trim().toUpperCase();
+  }
+}
+
+document.getElementById("mutasi-pos-tujuan")?.addEventListener("change", (e) => {
+  if (e.target.value === "__CUSTOM__") {
+    const manualPos = prompt("Ketik nama Position / Jabatan baru (Contoh: KR-PERSONALIA):");
+    if (manualPos && manualPos.trim()) {
+      populateMutasiPositionsDropdown(manualPos.trim().toUpperCase());
+    } else {
+      e.target.value = "";
+    }
+  }
+});
+
 function initMutasiKaryawanForm() {
   const millSel = document.getElementById("mutasi-mill-tujuan");
   if (!millSel || !currentUser) return;
@@ -2996,6 +3030,7 @@ function initMutasiKaryawanForm() {
   const mills = allowedMills.includes("ALL") ? ALL_20_MILLS : allowedMills;
   millSel.innerHTML = mills.map(m => `<option value="${m}">${m}</option>`).join("");
   window.syncMutasiDeptFromCode();
+  populateMutasiPositionsDropdown();
 }
 
 document.getElementById("mutasi-search-nama")?.addEventListener("input", (e) => {
@@ -3032,7 +3067,6 @@ document.getElementById("mutasi-select-nik")?.addEventListener("change", (e) => 
   const nik = String(e.target.value || "").trim().toUpperCase();
   const emp = masterEmployees.find(x => String(x.EmployeeNo || "").trim().toUpperCase() === nik);
   const infoInput = document.getElementById("mutasi-asal-info");
-  const posInput = document.getElementById("mutasi-pos-tujuan");
   const codeSel = document.getElementById("mutasi-code-tujuan");
 
   if (!emp) {
@@ -3043,7 +3077,7 @@ document.getElementById("mutasi-select-nik")?.addEventListener("change", (e) => 
   if (infoInput) {
     infoInput.value = `Mill ${emp.Mill_Code} | ${emp.Department} | ${emp.Position} (${emp.Status_Karyawan || "Aktif"})`;
   }
-  if (posInput && !posInput.value) posInput.value = emp.Position || "";
+  populateMutasiPositionsDropdown(emp.Position || "");
   if (codeSel && emp.Code) {
     codeSel.value = emp.Code;
     window.syncMutasiDeptFromCode();
