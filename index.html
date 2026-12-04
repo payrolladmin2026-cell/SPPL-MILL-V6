@@ -385,7 +385,60 @@
             </div>
           </form>
         </div>
+<!-- KOTAK MUTASI KARYAWAN LINTAS MILL -->
+        <div class="panel-box" style="margin-bottom:18px; border-left: 4px solid #2563eb;">
+          <h3 style="margin-bottom:12px;">🔄 Mutasi Karyawan (Pindah Mill / Department)</h3>
+          <form id="form-mutasi-karyawan">
+            <div class="form-row">
+              <div class="form-group">
+                <label>1. Cari Nama Karyawan (Semua Mill) *</label>
+                <input type="text" id="mutasi-search-nama" placeholder="Ketik nama, misal: Sirilius atau Udin..." autocomplete="off" />
+              </div>
+              <div class="form-group">
+                <label>2. Pilih NIK Karyawan (Jika Nama Ganda) *</label>
+                <select id="mutasi-select-nik" required>
+                  <option value="">-- Ketik nama karyawan dahulu --</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Asal Wilayah & Jabatan Saat Ini</label>
+                <input type="text" id="mutasi-asal-info" readonly placeholder="Otomatis terisi saat NIK dipilih" style="background:#f1f5f9;" />
+              </div>
+            </div>
 
+            <div class="form-row">
+              <div class="form-group">
+                <label>3. Mill Tujuan Baru *</label>
+                <select id="mutasi-mill-tujuan" required></select>
+              </div>
+              <div class="form-group">
+                <label>4. Code Departemen Tujuan *</label>
+                <select id="mutasi-code-tujuan" onchange="syncMutasiDeptFromCode()" required>
+                  <option value="PR001">PR001 (PROSES 1)</option>
+                  <option value="PR002">PR002 (PROSES 2)</option>
+                  <option value="KC001">KC001 (KCP)</option>
+                  <option value="LB001">LB001 (LABORATORIUM)</option>
+                  <option value="LB002">LB002 (SORTASI)</option>
+                  <option value="KM001">KM001 (KEAMANAN)</option>
+                  <option value="MT001">MT001 (BENGKEL)</option>
+                  <option value="KT001">KT001 (KANTOR)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>5. Department Tujuan</label>
+                <input type="text" id="mutasi-dept-tujuan" value="PROSES 1" readonly style="background:#f1f5f9;" />
+              </div>
+              <div class="form-group">
+                <label>6. Position / Jabatan Baru *</label>
+                <input type="text" id="mutasi-pos-tujuan" placeholder="Contoh: KR-PERSONALIA" required />
+              </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary" style="margin-top:8px;">
+              🔄 Proses Mutasi & Update ke Sheets
+            </button>
+          </form>
+        </div>
         <div class="panel-box">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
             <h3 style="margin:0;">Daftar Karyawan di Wilayah Anda</h3>
