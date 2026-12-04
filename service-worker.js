@@ -1,5 +1,5 @@
-// === EDIT MARKER: Ubah v1 ke v2, v3, dst. setiap kali update kode ===
-const CACHE_NAME = 'sppl-mill-v6-cache-v1';
+// === EDIT MARKER: Ubah v2 ke v3, v4, dst. setiap kali update kode ===
+const CACHE_NAME = 'sppl-mill-v6-cache-v2';
 
 const ASSETS_TO_CACHE = [
   './',
@@ -42,7 +42,6 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   
-  // Biarkan request API Firebase/Google langsung ke jaringan tanpa di-cache statis
   if (event.request.url.includes('firebaseio.com') || event.request.url.includes('googleapis.com')) {
     return;
   }
