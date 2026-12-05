@@ -465,35 +465,96 @@ window.syncFromGoogleSheets = async function (showAlert = false) {
   return false;
 };
 
-// =========================================================================
+// ============================================================
+// TIMER IDLE 10 MENIT & PENGUNCIAN SESI (WAJIB KICK PAYROLL/ADMIN)
+// ============================================================
+const IDLE_TIMEOUT_MS = 10 * 60 * 1000; // 10 Menit (600.000 ms)
+const LAST_ACTIVITY_KEY = "sppl_v6_last_activity";
+let idleCheckTimer = null;
+
+function updateLastActivity() {
+  if (!currentUser || !currentUser.User_ID) return;
+  localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+}
+
+["click", "mousemove", "keydown", "scroll", "touchstart"].forEach((evt) => {
+  window.addEventListener(evt, updateLastActivity, { passive: true });
+});
+
+function startIdleTimer() {
+  if (idleCheckTimer) clearInterval(idleCheckTimer);
+  updateLastActivity();
+
+  idleCheckTimer = setInterval(async () => {
+    if (!currentUser || !currentUser.User_ID) return;
+
+    const lastAct = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || Date.now());
+    if (Date.now() - lastAct >= IDLE_TIMEOUT_MS) {
+      clearInterval(idleCheckTimer);
+      try {
+        const sessRef = ref(db, `Active_Sessions/${sanitizeKey(currentUser.User_ID)}`);
+        await update(sessRef, {
+          Status: "LOCKED_TIMEOUT",
+          Expired_At: new Date().toISOString()
+        });
+      } catch (err) {
+        console.warn("Gagal mengunci sesi timeout:", err);
+      }
+
+      localStorage.removeItem("sppl_v6_user");
+      localStorage.removeItem(LAST_ACTIVITY_KEY);
+      currentUser = null;
+      alert("Sesi Anda otomatis keluar karena tidak ada aktivitas selama 10 menit. Akun terkunci—silakan hubungi Payroll atau Admin untuk Kick Sesi sebelum login kembali.");
+      location.reload();
+    }
+  }, 5000);
+}
+
+// ============================================================
 // 5. LOGIN, AUTO-RESTORE SAAT REFRESH, & UBAH PASSWORD SENDIRI
-// =========================================================================
+// ============================================================
 async function restoreSession() {
   const saved = localStorage.getItem("sppl_v6_user");
   if (saved) {
     try {
       const parsed = JSON.parse(saved);
       if (parsed && parsed.User_ID) {
-        currentUser = parsed;
-        await initDashboard();
-
         const sessRef = ref(db, `Active_Sessions/${sanitizeKey(parsed.User_ID)}`);
         const sessSnap = await get(sessRef);
-        if (sessSnap.exists()) {
+        const lastAct = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || Date.now());
+
+        // Cek 1: Jika diam lebih dari 10 menit (termasuk saat refresh setelah > 10 menit)
+        if (Date.now() - lastAct >= IDLE_TIMEOUT_MS) {
+          await update(sessRef, {
+            Status: "LOCKED_TIMEOUT",
+            Expired_At: new Date().toISOString()
+          }).catch(() => {});
+          localStorage.removeItem("sppl_v6_user");
+          localStorage.removeItem(LAST_ACTIVITY_KEY);
+          alert("Sesi Anda sudah melewati batas 10 menit tanpa aktivitas. Hubungi Payroll atau Admin untuk Kick Sesi.");
+        } else if (sessSnap.exists()) {
           const sessData = sessSnap.val();
-          if (sessData.Device_ID && sessData.Device_ID !== DEVICE_ID) {
+          if (sessData.Status === "LOCKED_TIMEOUT") {
+            localStorage.removeItem("sppl_v6_user");
+            localStorage.removeItem(LAST_ACTIVITY_KEY);
+            alert("Sesi Anda terkunci karena timeout 10 menit. Hubungi Payroll atau Admin untuk Kick Sesi.");
+          } else if (sessData.Device_ID && sessData.Device_ID !== DEVICE_ID) {
+            localStorage.removeItem("sppl_v6_user");
+            localStorage.removeItem(LAST_ACTIVITY_KEY);
             alert("Sesi Anda telah diambil alih oleh perangkat lain atau di-reset oleh Admin / Payroll.");
-            await performLogout();
+          } else {
+            // Sesi sah & belum 10 menit -> Tetap login saat Refresh!
+            currentUser = parsed;
+            updateLastActivity();
+            await initDashboard();
+            startIdleTimer();
+            return;
           }
         } else {
-          await set(sessRef, {
-            User_ID: parsed.User_ID,
-            Nama_Lengkap: parsed.Nama_Lengkap || parsed.User_ID,
-            Device_ID: DEVICE_ID,
-            Login_At: new Date().toISOString()
-          });
+          // Sesi sudah di-kick oleh Payroll / Admin
+          localStorage.removeItem("sppl_v6_user");
+          localStorage.removeItem(LAST_ACTIVITY_KEY);
         }
-        return;
       }
     } catch (e) {
       console.warn("Gagal memulihkan sesi:", e);
@@ -548,21 +609,31 @@ document.getElementById("login-form")?.addEventListener("submit", async (e) => {
 
     const sessionRef = ref(db, `Active_Sessions/${safeUid}`);
     const sessionSnap = await get(sessionRef);
-    if (sessionSnap.exists() && sessionSnap.val().Device_ID && sessionSnap.val().Device_ID !== DEVICE_ID) {
-      showLoginError(`Akun ${userId} sedang aktif di perangkat lain (${sessionSnap.val().Device_ID}). Hubungi Admin atau Payroll untuk Kick Sesi.`);
-      return;
+    if (sessionSnap.exists()) {
+      const sVal = sessionSnap.val();
+      if (sVal.Status === "LOCKED_TIMEOUT") {
+        showLoginError(`Akun ${userId} terkunci karena melewati batas idle 10 menit tanpa logout. Hubungi Admin atau Payroll untuk Kick Sesi.`);
+        return;
+      }
+      if (sVal.Device_ID && sVal.Device_ID !== DEVICE_ID) {
+        showLoginError(`Akun ${userId} sedang aktif di perangkat lain (${sVal.Device_ID}). Hubungi Admin atau Payroll untuk Kick Sesi.`);
+        return;
+      }
     }
 
     await set(sessionRef, {
       User_ID: userId,
       Nama_Lengkap: userData.Nama_Lengkap,
       Device_ID: DEVICE_ID,
+      Status: "ACTIVE",
       Login_At: new Date().toISOString()
     });
 
     currentUser = { User_ID: userId, ...userData };
     localStorage.setItem("sppl_v6_user", JSON.stringify(currentUser));
+    updateLastActivity();
     await initDashboard();
+    startIdleTimer();
   } catch (err) {
     console.error(err);
     showLoginError("Gagal terhubung ke server: " + err.message);
@@ -573,6 +644,7 @@ document.getElementById("login-form")?.addEventListener("submit", async (e) => {
 });
 
 async function performLogout() {
+  if (idleCheckTimer) clearInterval(idleCheckTimer);
   if (currentUser) {
     try {
       await remove(ref(db, `Active_Sessions/${sanitizeKey(currentUser.User_ID)}`));
@@ -581,6 +653,7 @@ async function performLogout() {
     }
   }
   localStorage.removeItem("sppl_v6_user");
+  localStorage.removeItem(LAST_ACTIVITY_KEY);
   currentUser = null;
   document.getElementById("app-shell")?.classList.add("hidden");
   document.getElementById("login-screen")?.classList.remove("hidden");
