@@ -1,7 +1,7 @@
 {
   "name": "SPPL Mill V7 - Sistem Perencanaan & Realisasi Lembur",
   "short_name": "SPPL Mill",
-  "description": "Aplikasi Perencanaan, Realisasi, dan Approval SPPL 20 Mill",
+  "description": "Aplikasi Perencanaan, Realisasi, dan Approval SPPL",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
