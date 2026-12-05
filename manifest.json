@@ -1,12 +1,12 @@
 {
-  "name": "SPPL Mill V6",
+  "name": "SPPL Mill V7 - Sistem Perencanaan & Realisasi Lembur",
   "short_name": "SPPL Mill",
-  "description": "Sistem Perencanaan dan Realisasi Lembur Mill",
+  "description": "Aplikasi Perencanaan, Realisasi, dan Approval SPPL 20 Mill",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#ffffff",
+  "background_color": "#f4f6f9",
   "theme_color": "#198754",
   "icons": [
     {
