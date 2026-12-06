@@ -10,7 +10,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="SPPL Mill">
-  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23198754'/><text x='50' y='72' font-size='64' text-anchor='middle'>🌴</text></svg>">
   <title>SPPL Mill V7 - Sistem Perencanaan & Realisasi Lembur</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌴</text></svg>">
   <link rel="stylesheet" href="style.css" />
@@ -266,7 +266,9 @@
                 <th>Olah (Mulai-Selesai | Ops)</th>
                 <th>Shift (Mulai-Selesai)</th>
                 <th>NPH (Status | Jam | Total)</th>
+                <th>Break Down (Status | Jam | Total)</th>
                 <th>Approved_MM_At</th>
+                <th>Alasan Unlock</th>
               </tr>
             </thead>
             <tbody id="approved-tbody"></tbody>
@@ -274,11 +276,11 @@
         </div>
       </section>
 
-      <!-- ================= VIEW C2: DASHBOARD SURAT SAKIT (S) & ITD (PERSONALIA & KTU) ================= -->
+      <!-- ================= VIEW C2: DASHBOARD VERIFIKASI ABSENSI & SP (PERSONALIA & KTU) ================= -->
       <section id="view-sakit-itd" class="view-section hidden">
         <div class="section-header">
           <div>
-            <h2>Dashboard Verifikasi Surat Sakit (S) &amp; Izin Tidak Dibayar (ITD)</h2>
+            <h2>Dashboard Verifikasi Ketidakhadiran &amp; Surat Peringatan (S, ITD, CT, M)</h2>
             <p>Otomatis muncul dari seluruh Departemen setelah Rencana &amp; Realisasi selesai. Personalia wajib upload lampiran &amp; KTU wajib melakukan Approval untuk kelengkapan Payroll.</p>
           </div>
         </div>
@@ -286,10 +288,12 @@
         <div class="filter-bar">
           <input type="date" id="filter-sakit-date" />
           <select id="filter-sakit-jenis">
-            <option value="ALL">Semua Jenis (S, ITD &amp; CT)</option>
+            <option value="ALL">Semua Jenis (S, ITD, CT, P1 &amp; M)</option>
             <option value="S">S (Sakit)</option>
             <option value="ITD">ITD (Izin Tidak Dibayar)</option>
-            <option value="CT">CT (Cuti)</option>
+            <option value="CT">CT (Cuti Tahunan / Cuti Khusus)</option>
+            <option value="M">M (Mangkir — SP 1 / SP 2 / SP 3)</option>
+            <option value="P1">P1 (Izin Dibayar)</option>
           </select>
           <select id="filter-sakit-status">
             <option value="ALL">Semua Status Verifikasi</option>
@@ -304,7 +308,7 @@
 
         <div class="panel-box">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
-            <h3 style="margin:0;font-size:1.02rem;">Daftar Karyawan Sakit (S) &amp; ITD Lintas Departemen</h3>
+            <h3 style="margin:0;font-size:1.02rem;">Daftar Karyawan Sakit (S), ITD, Cuti (CT) &amp; Mangkir (M / SP) Lintas Departemen</h3>
             <div id="sakit-itd-kpi" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
           </div>
           <div class="table-responsive">
@@ -316,7 +320,7 @@
                   <th>NIK &amp; Nama Karyawan</th>
                   <th>Kategori</th>
                   <th>Keterangan</th>
-                  <th>Lampiran Bukti (Surat Sakit / ITD)</th>
+                  <th>Lampiran Bukti (Surat Dokter / Form / SP)</th>
                   <th>Status Approval KTU</th>
                   <th>Aksi Personalia / KTU</th>
                 </tr>
@@ -356,6 +360,10 @@
                 <label>EmployeeNo (NIK Otomatis &amp; Terkunci) *</label>
                 <input type="text" id="emp-new-nik" placeholder="Otomatis dari Mill + 1 + TMK + Lahir" readonly style="background:#e2e8f0;font-weight:700;color:#0f172a;cursor:not-allowed;" required />
               </div>
+              <div class="form-group">
+                <label>No. Absen *</label>
+                <input type="text" id="emp-new-absen" placeholder="Contoh: 05426001" maxlength="8" required />
+              </div>
             </div>
             <div class="form-row">
               <div class="form-group">
@@ -381,14 +389,14 @@
               </div>
               <div class="form-group">
               <label>Position / Jabatan *</label>
-              <input type="text" id="emp-new-pos" list="emp-new-pos-list" placeholder="Ketik jabatan (Contoh: OPR)..." autocomplete="off" required />
+              <input type="text" id="emp-new-pos" list="emp-new-pos-list" placeholder="Contoh OPR)..." autocomplete="off" required />
               <datalist id="emp-new-pos-list"></datalist>
             </div>
             </div>
             <div class="form-row">
               <div class="form-group">
-                <label>Status Karyawan</label>
-                <select id="emp-new-status">
+                <label>Status Karyawan *</label>
+                <select id="emp-new-status" required>
                   <option value="Aktif">Aktif</option>
                   <option value="Tidak Aktif">Tidak Aktif</option>
                 </select>
@@ -462,7 +470,7 @@
 
         <div class="panel-box">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
-            <h3 style="margin:0;">Daftar Karyawan di Wilayah Anda</h3>
+            <h3 style="margin:0;">Daftar Karyawan</h3>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <input type="text" id="filter-emp-search" placeholder="Cari NIK atau Nama..." onkeyup="renderMasterKaryawanTable()" style="min-width:200px;" />
               <select id="filter-emp-status" onchange="renderMasterKaryawanTable()">
@@ -473,18 +481,20 @@
             </div>
           </div>
           <div class="table-responsive">
-            <table class="data-table">
+            <table class="data-table table-karyawan-mobile">
               <thead>
                 <tr>
-                  <th>EmployeeNo (NIK)</th>
-                  <th>Nama Karyawan</th>
-                  <th>Mill</th>
-                  <th>Code</th>
+                  <th>EmployeeNo</th>
+                  <th>Absen</th>
+                  <th>Nama_Karyawan</th>
+                  <th>Mill_Code</th>
                   <th>Department</th>
                   <th>Position</th>
+                  <th>Tanggal_Lahir</th>
                   <th>TMK</th>
-                  <th>Tgl Lahir</th>
-                  <th>Status</th>
+                  <th>Status_Karyawan</th>
+                  <th>Code</th>
+                  <th>Sisa Kuota (CT / ITD)</th>
                   <th>Aksi</th>
                 </tr>
               </thead>
@@ -669,7 +679,7 @@
                 <th style="min-width:135px;">NIK (EmployeeNo)</th>
                 <th style="min-width:190px;">Nama Karyawan</th>
                 <th style="min-width:165px;">Status Kehadiran / Lembur</th>
-                <th id="th-rencana-jenis-cuti" style="display:none; min-width:210px; background:#fef3c7; color:#92400e;">Jenis Cuti (CT)</th>
+                <th id="th-rencana-jenis-cuti" style="min-width:225px; background:#fef3c7; color:#92400e;">Info Kuota (CT/ITD) &amp; Jenis Cuti</th>
                 <th>Jam Mulai</th>
                 <th>Jam Selesai</th>
                 <th>Total (JJ:MM)</th>
@@ -712,7 +722,7 @@
         </div>
 
         <div id="panel-olah-shift-nph" class="panel-box hidden" style="background:#f8fafc;border:1px solid #cbd5e1;margin-bottom:14px;padding:12px;">
-          <h4 style="margin-top:0;margin-bottom:10px;color:#0f172a;">⚙️ Data Operasional Pabrik (Wajib Diisi Manual — Ketik misal 0700 → 07:00)</h4>
+          <h4 style="margin-top:0;margin-bottom:10px;color:#0f172a;">⚙️ Data Operasional Pabrik (Khusus Proses 1, Proses 2 &amp; KCP — Ketik misal 0700 → 07:00)</h4>
           <div class="form-row">
             <div class="form-group">
               <label>Jam Mulai Olah *</label>
@@ -755,6 +765,31 @@
             <div class="form-group nph-time-field hidden">
               <label>Total Jam NPH (JJ:MM)</label>
               <input type="text" id="rea-total-nph" placeholder="__:__" readonly style="text-align:center;font-weight:bold;background:#fef3c7;color:#92400e;" />
+            </div>
+          </div>
+        </div>
+
+        <div id="panel-breakdown" class="panel-box hidden" style="background:#fffbeb;border:1px solid #fcd34d;margin-bottom:14px;padding:12px;">
+          <h4 style="margin-top:0;margin-bottom:10px;color:#92400e;">🔧 Data Jam Break Down (Wajib Diisi untuk Proses 1, Proses 2, KCP &amp; Bengkel)</h4>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Status Jam Break Down *</label>
+              <select id="rea-status-breakdown" onchange="toggleBreakdownInputs()">
+                <option value="Tidak Ada Break Down">Tidak Ada Break Down</option>
+                <option value="Ada Break Down">Ada Break Down</option>
+              </select>
+            </div>
+            <div class="form-group breakdown-time-field hidden">
+              <label>Jam Mulai Break Down *</label>
+              <input type="text" inputmode="numeric" maxlength="5" id="rea-mulai-breakdown" placeholder="__:__" oninput="handleQuickTimeMask(this)" onblur="finalizePanelTime(this)" style="text-align:center;font-weight:700;" />
+            </div>
+            <div class="form-group breakdown-time-field hidden">
+              <label>Jam Selesai Break Down *</label>
+              <input type="text" inputmode="numeric" maxlength="5" id="rea-selesai-breakdown" placeholder="__:__" oninput="handleQuickTimeMask(this)" onblur="finalizePanelTime(this)" style="text-align:center;font-weight:700;" />
+            </div>
+            <div class="form-group breakdown-time-field hidden">
+              <label>Total Jam Break Down (JJ:MM)</label>
+              <input type="text" id="rea-total-breakdown" placeholder="__:__" readonly style="text-align:center;font-weight:bold;background:#fef3c7;color:#92400e;" />
             </div>
           </div>
         </div>
@@ -827,23 +862,23 @@
     </div>
   </div>
 
-  <!-- ================= MODAL 5: UPLOAD ATTACHMENT SURAT SAKIT & ITD ================= -->
+  <!-- ================= MODAL 5: UPLOAD ATTACHMENT BUKTI ABSENSI & SP ================= -->
   <div id="modal-upload-sakit" class="modal hidden">
     <div class="modal-content" style="max-width:520px;">
       <div class="modal-header">
-        <h3 id="modal-upload-sakit-title">📎 Upload Lampiran Surat Sakit / ITD</h3>
+        <h3 id="modal-upload-sakit-title">📎 Upload Lampiran Dokumen Bukti</h3>
         <button class="btn-close" onclick="closeModal('modal-upload-sakit')">&times;</button>
       </div>
       <form id="form-upload-sakit">
         <input type="hidden" id="upload-sakit-doc-id" />
         <div id="upload-sakit-info" style="background:#f8fafc;padding:10px;border-radius:8px;margin-bottom:12px;font-size:0.84rem;"></div>
         <div class="form-group">
-          <label>Pilih File Bukti Surat Dokter / Form ITD (Gambar JPG/PNG atau PDF) *</label>
+          <label id="upload-sakit-file-label">Pilih File Bukti Dokumen (Gambar JPG/PNG atau PDF) *</label>
           <input type="file" id="upload-sakit-file" accept="image/*,.pdf" required />
         </div>
         <div class="form-group">
           <label>Catatan Tambahan Personalia (Opsional)</label>
-          <input type="text" id="upload-sakit-note" placeholder="Contoh: Surat keterangan dokter klinik tanggal..." />
+          <input type="text" id="upload-sakit-note" placeholder="Contoh: Diagnosa dokter / Nomor surat SP..." />
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="closeModal('modal-upload-sakit')">Batal</button>
@@ -903,5 +938,28 @@
       });
     }
   </script>
+  <!-- MODAL PREVIEW LAMPIRAN (IN-APP VIEWER) -->
+<div id="modalPreviewLampiran" class="modal-overlay hidden">
+    <div class="modal-card modal-preview-box">
+        <div class="modal-header">
+            <h3 id="previewLampiranTitle">📄 Pratinjau Lampiran</h3>
+            <button type="button" class="btn-close-modal" onclick="tutupModalPreviewLampiran()">✕</button>
+        </div>
+        <div class="modal-body preview-lampiran-body">
+            <div id="previewLoading" class="preview-status hidden">Memuat pratinjau file...</div>
+            <img id="previewImageElement" class="preview-media hidden" alt="Pratinjau Lampiran" />
+            <iframe id="previewPdfElement" class="preview-frame hidden" title="Pratinjau PDF"></iframe>
+            <div id="previewFallback" class="preview-status hidden">
+                Pratinjau langsung tidak tersedia di browser ini. Silakan klik tombol <b>Download File</b> di bawah.
+            </div>
+        </div>
+        <div class="modal-footer preview-lampiran-footer">
+            <a id="btnDownloadLampiranModal" href="#" download class="btn btn-primary" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
+                ⬇️ Download File
+            </a>
+            <button type="button" class="btn btn-secondary" onclick="tutupModalPreviewLampiran()">Tutup</button>
+        </div>
+    </div>
+</div>
 </body>
 </html>
