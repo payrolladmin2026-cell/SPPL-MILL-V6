@@ -344,7 +344,7 @@ function canAccessMill(user, targetMill) {
 
 function canAccessDept(user, targetDept) {
   if (!user.Department || String(user.Department).toUpperCase() === "ALL") {
-    if (isPersonaliaUser(user) && String(user.Role || "").toLowerCase() !== "admin") {
+    if (isPersonaliaUser(user) && String(user.Role || "").toLowerCase() !== "admin" && String(user.Role || "").toLowerCase() !== "payroll") {
       return String(targetDept || "").trim().toUpperCase() === "KANTOR";
     }
     return true;
@@ -358,7 +358,7 @@ function isPersonaliaUser(user) {
   const role = String(user.Role || "").trim().toLowerCase();
   const jab = String(user.Jabatan_Spesifik || "").trim().toLowerCase();
   const pos = String(user.Position || "").trim().toLowerCase();
-  if (role === "admin") return true;
+  if (role === "admin" || role === "payroll") return true;
   return (
     role.includes("personalia") ||
     jab.includes("personalia") ||
@@ -373,10 +373,13 @@ function canAccessSakitItd(user) {
 }
 
 function canExportApprovedPdf(user) {
-  if (!user) return false;
-  return user.Role === "Admin" || user.Role === "Payroll" || isPersonaliaUser(user);
+  return !!user;
 }
 
+function canExportApprovedExcel(user) {
+  if (!user) return false;
+  return ["Admin", "Payroll", "KTU", "MM"].includes(user.Role) || isPersonaliaUser(user);
+}
 function canExportHrmsTxt(user) {
   if (!user) return false;
   return user.Role === "Admin" || user.Role === "Payroll";
@@ -732,6 +735,7 @@ async function initDashboard() {
   const canSakitItd = canAccessSakitItd(currentUser);
   const canCreate = ["PJ", "Admin"].includes(currentUser.Role);
   const canPdf = canExportApprovedPdf(currentUser);
+  const canExcel = canExportApprovedExcel(currentUser);
   const canTxt = canExportHrmsTxt(currentUser);
 
   document.querySelectorAll(".admin-only").forEach(el => el.classList.toggle("hidden", !isAdmin));
@@ -747,6 +751,7 @@ async function initDashboard() {
   document.getElementById("btn-open-rencana")?.classList.toggle("hidden", !canCreate);
   document.getElementById("btn-open-realisasi")?.classList.toggle("hidden", !canCreate);
   document.getElementById("btn-export-pdf")?.classList.toggle("hidden", !canPdf);
+  document.getElementById("btn-export-excel")?.classList.toggle("hidden", !canExcel);
 
   window.switchView("view-rencana");
 
@@ -2502,6 +2507,10 @@ window.renderApprovedTable = function () {
 
 document.getElementById("btn-export-excel")?.addEventListener("click", () => {
   const dateVal = document.getElementById("filter-approved-date")?.value || "";
+  if (!canExportApprovedExcel(currentUser)) {
+    alert("Akses ditolak! Fitur Export Excel hanya untuk Personalia, KTU, MM, Payroll, dan Admin.");
+    return;
+  }
   const millFilter = document.getElementById("filter-approved-mill")?.value || "ALL";
   const deptFilter = document.getElementById("filter-approved-dept")?.value || "ALL";
 
@@ -2660,19 +2669,67 @@ document.getElementById("btn-export-pdf")?.addEventListener("click", () => {
   const jamSelesaiShift = isOlahDept ? (primaryRea.Jam_Selesai_Shift || firstRow.Jam_Selesai_Shift || "00:00") : "-";
 
   const cleanSignerName = (labelStr) => {
-    const raw = String(labelStr || "").trim();
-    if (!raw) return "..........................";
-    return escapeHtml(raw.replace(/\s*\([^)]*\)\s*$/, ""));
-  };
+      const raw = String(labelStr || "").trim();
+      if (!raw) return "..........................";
+      return escapeHTML(raw.replace(/\s*\([^)]*\)\s*$/, ""));
+    };
 
-  const planDibuat = cleanSignerName(primaryPlan.Created_By_Name || primaryPlan.Created_By);
-  const planDiperiksa = cleanSignerName(primaryPlan.Approved_KTU_By || primaryPlan.Approved_Asisten_By);
-  const planDisetujui = cleanSignerName(primaryPlan.Approved_MM_By);
+    const formatStampDateTime = (tsStr) => {
+      const raw = String(tsStr || "").trim();
+      if (!raw) return "";
+      if (raw.includes("/")) return escapeHTML(raw.replace(/\s+/, " • "));
+      const d = new Date(raw);
+      if (isNaN(d.getTime())) return escapeHTML(raw);
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const yyyy = d.getFullYear();
+      const hh = String(d.getHours()).padStart(2, "0");
+      const min = String(d.getMinutes()).padStart(2, "0");
+      return `${dd}/${mm}/${yyyy} • ${hh}:${min}`;
+    };
 
-  const reaDibuat = cleanSignerName(primaryRea.Created_By_Name || primaryRea.Created_By);
-  const reaDiperiksa = cleanSignerName(primaryRea.Approved_KTU_By || primaryRea.Approved_Asisten_By);
-  const reaDisetujui = cleanSignerName(primaryRea.Approved_MM_By);
+    const buildDigitalStamp = (nameVal, timeVal, alignClass = "") => {
+      const rawName = String(nameVal || "").trim();
+      if (!rawName) return `<td class="${alignClass}" style="height:44px;"></td>`;
+      const cleanName = cleanSignerName(rawName);
+      const stampTime = formatStampDateTime(timeVal);
+      const alignStyle = alignClass === "s-left"
+        ? "margin-right:auto;"
+        : alignClass === "s-right"
+          ? "margin-left:auto;"
+          : "margin:0 auto;";
+      return `<td class="${alignClass}" style="vertical-align:middle;padding:3px 0;">
+        <div style="display:inline-block;${alignStyle}border:2px double #0284c7;border-radius:4px;padding:2px 6px;color:#0284c7;background:#f0f9ff;text-align:center;line-height:1.15;-webkit-print-color-adjust:exact;print-color-adjust:exact;">
+          <div style="font-size:6.5px;font-weight:800;letter-spacing:0.3px;">✔ DIGITAL APPROVED</div>
+          <div style="font-size:7px;font-weight:700;margin-top:1px;">${cleanName}</div>
+          ${stampTime ? `<div style="font-size:6px;font-weight:600;margin-top:1px;">${stampTime}</div>` : ""}
+        </div>
+      </td>`;
+    };
 
+    const planDibuatRaw = primaryPlan.Created_By_Name || primaryPlan.Created_By;
+    const planDiperiksaRaw = primaryPlan.Approved_KTU_By || primaryPlan.Approved_Asisten_By;
+    const planDisetujuiRaw = primaryPlan.Approved_MM_By;
+
+    const reaDibuatRaw = primaryRea.Created_By_Name || primaryRea.Created_By;
+    const reaDiperiksaRaw = primaryRea.Approved_KTU_By || primaryRea.Approved_Asisten_By;
+    const reaDisetujuiRaw = primaryRea.Approved_MM_By;
+
+    const planDibuat = cleanSignerName(planDibuatRaw);
+    const planDiperiksa = cleanSignerName(planDiperiksaRaw);
+    const planDisetujui = cleanSignerName(planDisetujuiRaw);
+
+    const reaDibuat = cleanSignerName(reaDibuatRaw);
+    const reaDiperiksa = cleanSignerName(reaDiperiksaRaw);
+    const reaDisetujui = cleanSignerName(reaDisetujuiRaw);
+
+    const planStampDibuat = buildDigitalStamp(planDibuatRaw, primaryPlan.Created_At, "s-left");
+    const planStampDiperiksa = buildDigitalStamp(planDiperiksaRaw, primaryPlan.Approved_KTU_At || primaryPlan.Approved_Asisten_At, "");
+    const planStampDisetujui = buildDigitalStamp(planDisetujuiRaw, primaryPlan.Approved_MM_At, "s-right");
+
+    const reaStampDibuat = buildDigitalStamp(reaDibuatRaw, primaryRea.Created_At, "s-left");
+    const reaStampDiperiksa = buildDigitalStamp(reaDiperiksaRaw, primaryRea.Approved_KTU_At || primaryRea.Approved_Asisten_At, "");
+    const reaStampDisetujui = buildDigitalStamp(reaDisetujuiRaw, primaryRea.Approved_MM_At, "s-right");
   const tableRowsHtml = rows.map((r, idx) => `
     <tr>
       <td class="c-center">${idx + 1}</td>
@@ -2949,39 +3006,47 @@ document.getElementById("btn-export-pdf")?.addEventListener("click", () => {
     </table>
 
     <table class="sign-table">
-      <tr>
-        <td class="sign-half">
-          <table class="sign-inner">
-            <tr>
-              <td class="s-left">Dibuat Oleh</td>
-              <td>Diperiksa Oleh</td>
-              <td class="s-right">Disetujui Oleh</td>
-            </tr>
-            <tr><td colspan="3" class="sign-space"></td></tr>
-            <tr>
-              <td class="s-left"><span class="sign-name">${planDibuat}</span></td>
-              <td><span class="sign-name">${planDiperiksa}</span></td>
-              <td class="s-right"><span class="sign-name">${planDisetujui}</span></td>
-            </tr>
-          </table>
-        </td>
-        <td class="sign-half right-half">
-          <table class="sign-inner">
-            <tr>
-              <td class="s-left">Dibuat Oleh</td>
-              <td>Diperiksa Oleh</td>
-              <td class="s-right">Disetujui Oleh</td>
-            </tr>
-            <tr><td colspan="3" class="sign-space"></td></tr>
-            <tr>
-              <td class="s-left"><span class="sign-name">${reaDibuat}</span></td>
-              <td><span class="sign-name">${reaDiperiksa}</span></td>
-              <td class="s-right"><span class="sign-name">${reaDisetujui}</span></td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-  </table>
+          <tr>
+            <td class="sign-half">
+              <table class="sign-inner">
+                <tr>
+                  <td class="s-left">Dibuat Oleh</td>
+                  <td>Diperiksa Oleh</td>
+                  <td class="s-right">Disetujui Oleh</td>
+                </tr>
+                <tr>
+                  ${planStampDibuat}
+                  ${planStampDiperiksa}
+                  ${planStampDisetujui}
+                </tr>
+                <tr>
+                  <td class="s-left"><span class="sign-name">${planDibuat}</span></td>
+                  <td><span class="sign-name">${planDiperiksa}</span></td>
+                  <td class="s-right"><span class="sign-name">${planDisetujui}</span></td>
+                </tr>
+              </table>
+            </td>
+            <td class="sign-half right-half">
+              <table class="sign-inner">
+                <tr>
+                  <td class="s-left">Dibuat Oleh</td>
+                  <td>Diperiksa Oleh</td>
+                  <td class="s-right">Disetujui Oleh</td>
+                </tr>
+                <tr>
+                  ${reaStampDibuat}
+                  ${reaStampDiperiksa}
+                  ${reaStampDisetujui}
+                </tr>
+                <tr>
+                  <td class="s-left"><span class="sign-name">${reaDibuat}</span></td>
+                  <td><span class="sign-name">${reaDiperiksa}</span></td>
+                  <td class="s-right"><span class="sign-name">${reaDisetujui}</span></td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
   <div style="margin-top: 6px; font-size: 8.5px; color: #475569; text-align: left;">
     Dicetak pada: ${waktuCetak}
   </div>
@@ -3702,7 +3767,21 @@ async function loadAdminUsersAndSessions() {
   const isAdmin = currentUser?.Role === "Admin";
   const isPayroll = currentUser?.Role === "Payroll";
   if (!isAdmin && !isPayroll) return;
+const optAdmin = document.getElementById("opt-role-admin");
+  if (optAdmin) optAdmin.style.display = isAdmin ? "" : "none";
 
+  const millListEl = document.getElementById("list-wilayah-mill");
+  const deptListEl = document.getElementById("list-wilayah-dept");
+  if (millListEl && Array.isArray(masterEmployees)) {
+    const uniqMills = [...new Set(masterEmployees.map(e => String(e.Mill_Code || "").trim().toUpperCase()).filter(Boolean))].sort();
+    millListEl.innerHTML = `<option value="ALL">Semua Wilayah (ALL)</option>` +
+      uniqMills.map(m => `<option value="${m}">${m}</option>`).join("");
+  }
+  if (deptListEl && Array.isArray(masterEmployees)) {
+    const uniqDepts = [...new Set(masterEmployees.map(e => String(e.Department || "").trim().toUpperCase()).filter(Boolean))].sort();
+    deptListEl.innerHTML = `<option value="ALL">Semua Department (ALL)</option>` +
+      uniqDepts.map(d => `<option value="${d}">${d}</option>`).join("");
+  }
   const [usersSnap, sessSnap] = await Promise.all([
     get(ref(db, "Users")),
     get(ref(db, "Active_Sessions"))
@@ -3768,7 +3847,87 @@ window.resetSession = async function (userId) {
   await loadAdminUsersAndSessions();
   alert(`User ${userId} berhasil dikeluarkan dari sesi aktif!`);
 };
+document.getElementById("form-create-user")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const isAdmin = currentUser?.Role === "Admin";
+  const isPayroll = currentUser?.Role === "Payroll";
+  if (!isAdmin && !isPayroll) {
+    alert("Akses ditolak! Hanya Admin atau Payroll yang dapat membuat akun baru.");
+    return;
+  }
 
+  const userId = document.getElementById("new-user-id").value.trim().toUpperCase();
+  const namaLengkap = document.getElementById("new-user-nama").value.trim();
+  const password = document.getElementById("new-user-pass").value.trim();
+  const role = document.getElementById("new-user-role").value.trim();
+  const jabatanSpesifik = document.getElementById("new-user-jabatan").value.trim();
+  const millCode = document.getElementById("new-user-mill").value.trim().toUpperCase();
+  const department = document.getElementById("new-user-dept").value.trim().toUpperCase() || "ALL";
+
+  if (!userId || !namaLengkap || !password || !role || !jabatanSpesifik || !millCode) {
+    alert("Harap lengkapi seluruh kolom wajib!");
+    return;
+  }
+  if (!isAdmin && role === "Admin") {
+    alert("Akun Payroll tidak diizinkan membuat akun dengan role Admin.");
+    return;
+  }
+  if (password.length < 3) {
+    alert("Password minimal 3 karakter!");
+    return;
+  }
+
+  const btn = document.getElementById("btn-create-user");
+  btn.disabled = true;
+  btn.innerText = "Menyimpan...";
+
+  try {
+    const safeUid = sanitizeKey(userId);
+    const existingSnap = await get(ref(db, `Users/${safeUid}`));
+    if (existingSnap.exists()) {
+      alert(`User ID "${userId}" sudah terdaftar! Gunakan User ID lain.`);
+      return;
+    }
+
+    const newUserObj = {
+      User_ID: userId,
+      Password: String(password),
+      Nama_Lengkap: namaLengkap,
+      Role: role,
+      Jabatan_Spesifik: jabatanSpesifik,
+      Mill_Code: millCode,
+      Department: department,
+      Status_Aktif: "Aktif"
+    };
+
+    // 1. Simpan ke Firebase Realtime Database
+    await set(ref(db, `Users/${safeUid}`), newUserObj);
+
+    // 2. Kirim ke Google Sheets via Webhook GAS (Kode.gs)
+    if (GOOGLE_SHEETS_WEBHOOK_URL && GOOGLE_SHEETS_WEBHOOK_URL.startsWith("https://")) {
+      fetch(GOOGLE_SHEETS_WEBHOOK_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "addUser",
+          data: newUserObj
+        })
+      }).catch(err => console.warn("Gagal kirim user baru ke Google Sheets:", err));
+    }
+
+    document.getElementById("form-create-user").reset();
+    document.getElementById("new-user-dept").value = "ALL";
+    await loadAdminUsersAndSessions();
+    alert(`Akun "${userId}" (${namaLengkap}) berhasil dibuat dan disimpan ke Firebase & Google Sheets!`);
+  } catch (err) {
+    console.error(err);
+    alert("Gagal membuat akun baru: " + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.innerText = "💾 Simpan Akun Baru";
+  }
+});
 document.getElementById("import-users-file")?.addEventListener("change", (e) => {
   importExcelToRTDB(e.target.files[0], "Users", "User_ID");
 });
