@@ -30,14 +30,155 @@ function getInitialPendingStatus(dept) {
 
 const CUTI_SUB_OPTIONS = [
   "Cuti Tahunan",
-  "Cuti Melahirkan",
-  "Cuti Keguguran",
-  "Cuti Pendampingan Istri Melahirkan",
-  "Cuti Menikah",
-  "Cuti Kematian",
-  "Cuti Keagamaan",
+  "Cuti Menikah (3 Hari)",
+  "Cuti Menikahkan/Khitan/Baptis Anak (2 Hari)",
+  "Cuti Istri Melahirkan/Keguguran (2 Hari)",
+  "Cuti Keluarga Inti Meninggal (2 Hari)",
+  "Cuti Anggota Serumah Meninggal (1 Hari)",
+  "Cuti Melahirkan (90 Hari)",
+  "Cuti Haid (2 Hari)",
   "Cuti Khusus"
 ];
+
+const CUTI_KHUSUS_QUOTA_MAP = {
+  "Cuti Menikah (3 Hari)": 3,
+  "Cuti Menikahkan/Khitan/Baptis Anak (2 Hari)": 2,
+  "Cuti Istri Melahirkan/Keguguran (2 Hari)": 2,
+  "Cuti Keluarga Inti Meninggal (2 Hari)": 2,
+  "Cuti Anggota Serumah Meninggal (1 Hari)": 1,
+  "Cuti Melahirkan (90 Hari)": 90,
+  "Cuti Haid (2 Hari)": 2
+};
+
+// =========================================================================
+// ENGINE PERHITUNGAN BUDGET CUTI TAHUNAN (CT: 12 HARI) & ITD (6 HARI) DARI TMK
+// =========================================================================
+function parseIsoDateLocal(isoStr) {
+  const s = String(isoStr || "").trim();
+  if (!s) return null;
+  const parts = s.split(/[\/-]/);
+  if (parts.length !== 3) return null;
+  let y, m, d;
+  if (parts[0].length === 4) {
+    y = parseInt(parts[0], 10);
+    m = parseInt(parts[1], 10) - 1;
+    d = parseInt(parts[2], 10);
+  } else {
+    d = parseInt(parts[0], 10);
+    m = parseInt(parts[1], 10) - 1;
+    y = parseInt(parts[2], 10);
+  }
+  const dt = new Date(y, m, d);
+  return isNaN(dt.getTime()) ? null : dt;
+}
+
+function getEmployeeLeaveQuotaSummary(empOrNik, refDateIso = getTodayStr()) {
+  const emp = typeof empOrNik === "object" && empOrNik !== null
+    ? empOrNik
+    : masterEmployees.find(x => String(x.EmployeeNo || "").toUpperCase() === String(empOrNik || "").toUpperCase());
+
+  const empNo = String(emp?.EmployeeNo || empOrNik || "").trim().toUpperCase();
+  const tmkStr = String(emp?.TMK || emp?.Tanggal_Masuk || "").trim();
+  const tmkDate = parseIsoDateLocal(tmkStr);
+  const refDate = parseIsoDateLocal(refDateIso) || new Date();
+
+  if (!tmkDate) {
+    return {
+      hasTmk: false,
+      tmkStr: "-",
+      periodLabel: "TMK belum diisi di Data_Master",
+      eligibleCt: false,
+      ctBudget: 0,
+      ctUsed: 0,
+      ctRemaining: 0,
+      itdBudget: 6,
+      itdUsed: 0,
+      itdRemaining: 6
+    };
+  }
+
+  // Hitung masa kerja dalam tahun penuh
+  let yearsOfService = refDate.getFullYear() - tmkDate.getFullYear();
+  const annivThisYear = new Date(refDate.getFullYear(), tmkDate.getMonth(), tmkDate.getDate());
+  if (refDate < annivThisYear) {
+    yearsOfService -= 1;
+  }
+
+  // Tentukan periode siklus 1 tahun aktif berdasarkan ulang tahun TMK
+  let cycleStart = new Date(refDate.getFullYear(), tmkDate.getMonth(), tmkDate.getDate());
+  if (refDate < cycleStart) {
+    cycleStart = new Date(refDate.getFullYear() - 1, tmkDate.getMonth(), tmkDate.getDate());
+  }
+  const cycleEnd = new Date(cycleStart.getFullYear() + 1, cycleStart.getMonth(), cycleStart.getDate() - 1);
+
+  const fmtIso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+  const startIso = fmtIso(cycleStart);
+  const endIso = fmtIso(cycleEnd);
+
+  // Hitung pemakaian CT (Cuti Tahunan) & ITD pada siklus berjalan dari Approved_SPPL + Realisasi/Rencana aktif
+  const usedDatesCt = new Set();
+  const usedDatesItd = new Set();
+
+  const registerUsage = (tgl, stKerja, subCuti) => {
+    if (!tgl || tgl < startIso || tgl > endIso) return;
+    const st = String(stKerja || "").toUpperCase();
+    if (st === "ITD") {
+      usedDatesItd.add(tgl);
+    } else if (st === "CT") {
+      const sub = String(subCuti || "Cuti Tahunan").trim();
+      // Cuti Khusus UU tidak memotong kuota 12 hari Cuti Tahunan
+      if (!sub || sub === "Cuti Tahunan") {
+        usedDatesCt.add(tgl);
+      }
+    }
+  };
+
+  // 1. Dari Approved_SPPL
+  allApproved.forEach(a => {
+    if (String(a.EmployeeNo || "").toUpperCase() === empNo) {
+      registerUsage(a.Tanggal_Lembur, a.Status_Kerja, a.Sub_Cuti);
+    }
+  });
+
+  // 2. Dari Dokumen_Sakit_ITD (yang belum masuk atau sudah masuk Approved)
+  allSakitItd.forEach(s => {
+    if (String(s.EmployeeNo || "").toUpperCase() === empNo) {
+      registerUsage(s.Tanggal_Lembur, s.Status_Kerja, s.Sub_Cuti);
+    }
+  });
+
+  // 3. Dari Rencana_Lembur yang belum ditolak dan belum masuk Approved_SPPL
+  allRencana.forEach(p => {
+    if (String(p.Status_Rencana || "").startsWith("Rejected")) return;
+    const det = (p.Details || []).find(d => String(d.EmployeeNo || "").toUpperCase() === empNo);
+    if (det) {
+      registerUsage(p.Tanggal_Lembur, det.Status_Kerja, det.Sub_Cuti);
+    }
+  });
+
+  const eligibleCt = yearsOfService >= 1;
+  const ctBudget = eligibleCt ? 12 : 0;
+  const ctUsed = usedDatesCt.size;
+  const ctRemaining = Math.max(0, ctBudget - ctUsed);
+
+  const itdBudget = 6;
+  const itdUsed = usedDatesItd.size;
+  const itdRemaining = Math.max(0, itdBudget - itdUsed);
+
+  return {
+    hasTmk: true,
+    tmkStr,
+    yearsOfService: Math.max(0, yearsOfService),
+    periodLabel: `${formatDateDDMMYYYY(startIso)} s/d ${formatDateDDMMYYYY(endIso)}`,
+    eligibleCt,
+    ctBudget,
+    ctUsed,
+    ctRemaining,
+    itdBudget,
+    itdUsed,
+    itdRemaining
+  };
+}
 
 const STATUS_KERJA_OPTIONS = [
   { code: "LEMBUR", label: "LEMBUR (Ada Lembur)" },
@@ -45,16 +186,173 @@ const STATUS_KERJA_OPTIONS = [
   { code: "CT", label: "CT (Cuti)" },
   { code: "S", label: "S (Sakit)" },
   { code: "ITD", label: "ITD (Izin Tidak Dibayar)" },
-  { code: "P1", label: "P1 (Izin Dibayar)" }
+  { code: "P1", label: "P1 (Izin Dibayar)" },
+  { code: "M", label: "M (Mangkir)" }
 ];
 
-function getDefaultDescByStatus(statusCode, subCuti = "Cuti Tahunan") {
+// Helper tanggal +N bulan kalender (contoh 04 Des 2026 + 1 bln = 03 Jan 2027)
+function addMonthsLockEnd(baseDateObj, monthsToAdd) {
+  const y = baseDateObj.getFullYear();
+  const m = baseDateObj.getMonth() + monthsToAdd;
+  const d = baseDateObj.getDate();
+  const target = new Date(y, m, d);
+  // Jika tanggal melompat bulan (misal 31 Jan + 1 bln), mundurkan ke akhir bulan tujuan
+  if (target.getMonth() !== ((m % 12) + 12) % 12) {
+    target.setDate(0);
+  }
+  // Kurangi 1 hari untuk periode inklusif (04 Des s/d 03 Jan)
+  target.setDate(target.getDate() - 1);
+  return target;
+}
+
+function addMonthsExpiry(baseDateObj, monthsValid = 6) {
+  const y = baseDateObj.getFullYear();
+  const m = baseDateObj.getMonth() + monthsValid;
+  const d = baseDateObj.getDate();
+  const target = new Date(y, m, d);
+  if (target.getMonth() !== ((m % 12) + 12) % 12) {
+    target.setDate(0);
+  }
+  return target;
+}
+
+function fmtIsoDate(dt) {
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+}
+
+// =========================================================================
+// ENGINE MANGKIR (M), ESKALASI SP 1/2/3 (6 BULAN), & KUNCI LEMBUR BERANTAI
+// =========================================================================
+function getEmployeeSpAndLockStatus(empOrNik, refDateIso = getTodayStr()) {
+  const empNo = String(
+    (typeof empOrNik === "object" && empOrNik !== null ? empOrNik.EmployeeNo : empOrNik) || ""
+  ).trim().toUpperCase();
+
+  const refDate = parseIsoDateLocal(refDateIso) || new Date();
+  refDate.setHours(0, 0, 0, 0);
+
+  // Kumpulkan seluruh tanggal kejadian Mangkir (M) unik dari Approved_SPPL, Dokumen_Sakit_ITD, dan Rencana aktif
+  const mangkirDatesSet = new Set();
+
+  allApproved.forEach(a => {
+    if (String(a.EmployeeNo || "").trim().toUpperCase() === empNo && String(a.Status_Kerja || "").toUpperCase() === "M") {
+      if (a.Tanggal_Lembur) mangkirDatesSet.add(a.Tanggal_Lembur);
+    }
+  });
+
+  allSakitItd.forEach(s => {
+    if (String(s.EmployeeNo || "").trim().toUpperCase() === empNo && String(s.Status_Kerja || "").toUpperCase() === "M") {
+      if (s.Tanggal_Lembur) mangkirDatesSet.add(s.Tanggal_Lembur);
+    }
+  });
+
+  allRencana.forEach(p => {
+    if (String(p.Status_Rencana || "").startsWith("Rejected")) return;
+    const det = (p.Details || []).find(d => String(d.EmployeeNo || "").trim().toUpperCase() === empNo);
+    if (det && String(det.Status_Kerja || "").toUpperCase() === "M" && p.Tanggal_Lembur) {
+      mangkirDatesSet.add(p.Tanggal_Lembur);
+    }
+  });
+
+  // Urutkan kronologis dari kejadian terlama ke terbaru
+  const sortedDates = Array.from(mangkirDatesSet).sort();
+
+  const spHistory = [];
+  let currentLevel = 0;
+  let lastValidUntil = null;
+  let lastLockEnd = null;
+
+  sortedDates.forEach(tglStr => {
+    const evDate = parseIsoDateLocal(tglStr);
+    if (!evDate) return;
+    evDate.setHours(0, 0, 0, 0);
+
+    // Tentukan tingkat SP berdasarkan apakah SP sebelumnya masih dalam masa berlaku 6 bulan
+    if (lastValidUntil && evDate <= lastValidUntil) {
+      currentLevel = Math.min(3, currentLevel + 1);
+    } else {
+      currentLevel = 1;
+    }
+
+    // Durasi kunci lembur: SP 1 = 1 bln, SP 2 = 2 bln, SP 3 = 3 bln
+    const lockMonths = currentLevel;
+    // Chaining: jika masa kunci sebelumnya masih berjalan saat SP baru terbit, sambung dari akhir kunci sebelumnya
+    const lockStart = (lastLockEnd && evDate <= lastLockEnd)
+      ? new Date(lastLockEnd.getFullYear(), lastLockEnd.getMonth(), lastLockEnd.getDate() + 1)
+      : new Date(evDate.getTime());
+
+    const lockEnd = addMonthsLockEnd(lockStart, lockMonths);
+    const validUntil = addMonthsExpiry(evDate, 6);
+
+    spHistory.push({
+      level: currentLevel,
+      spLabel: `SP ${currentLevel}`,
+      eventIso: tglStr,
+      lockStartIso: fmtIsoDate(lockStart),
+      lockEndIso: fmtIsoDate(lockEnd),
+      validUntilIso: fmtIsoDate(validUntil),
+      lockEndDate: lockEnd,
+      validUntilDate: validUntil
+    });
+
+    lastValidUntil = validUntil;
+    lastLockEnd = lockEnd;
+  });
+
+  // Evaluasi status pada tanggal referensi (refDate)
+  // 1. Cek apakah refDate berada dalam periode kunci lembur aktif
+  let activeLock = null;
+  for (let i = spHistory.length - 1; i >= 0; i--) {
+    const item = spHistory[i];
+    const startDt = parseIsoDateLocal(item.lockStartIso);
+    const endDt = item.lockEndDate;
+    if (startDt && endDt && refDate >= startDt && refDate <= endDt) {
+      activeLock = item;
+      break;
+    }
+  }
+
+  // 2. Cek SP aktif (masa berlaku 6 bulan) sebelum atau pada refDate untuk menentukan SP berikutnya jika mangkir lagi
+  let activeSpBeforeRef = null;
+  for (let i = spHistory.length - 1; i >= 0; i--) {
+    const item = spHistory[i];
+    const evDt = parseIsoDateLocal(item.eventIso);
+    if (evDt && evDt <= refDate && refDate <= item.validUntilDate) {
+      activeSpBeforeRef = item;
+      break;
+    }
+  }
+
+  // Hitung sisa hari kunci lembur (countdown inklusif)
+  let remainingLockDays = 0;
+  if (activeLock) {
+    const diffMs = activeLock.lockEndDate.getTime() - refDate.getTime();
+    remainingLockDays = Math.max(1, Math.floor(diffMs / (1000 * 60 * 60 * 24)) + 1);
+  }
+
+  // SP yang wajib dilampirkan jika karyawan mangkir PADA refDate
+  const nextSpLevelOnRef = activeSpBeforeRef ? Math.min(3, activeSpBeforeRef.level + 1) : 1;
+  const nextSpLabelOnRef = `SP ${nextSpLevelOnRef}`;
+
+  return {
+    isOvertimeLocked: Boolean(activeLock),
+    activeLock,
+    remainingLockDays,
+    activeSp6Months: activeSpBeforeRef,
+    nextSpLevelOnRef,
+    nextSpLabelOnRef,
+    spHistory
+  };
+}
+
+function getDefaultDescByStatus(statusCode, subCuti = "Cuti Tahunan", spLabel = "SP 1") {
   switch (statusCode) {
     case "HK": return "";
     case "CT": return subCuti === "Cuti Khusus" ? "" : `CT - ${subCuti}`;
-    case "S": return "S - Sakit";
+    case "S": return "S - Sakit (Wajib Surat Dokter)";
     case "ITD": return "ITD - Izin Tidak Dibayar";
     case "P1": return "P1 - Izin Dibayar";
+    case "M": return `M - Mangkir (Wajib Lampiran ${spLabel})`;
     default: return "";
   }
 }
@@ -74,7 +372,8 @@ function formatStatusKerjaExcel(d) {
     CT: `CT (Cuti${sub})`,
     S: "S (Sakit)",
     ITD: "ITD (Izin Tidak Dibayar)",
-    P1: "P1 (Izin Dibayar)"
+    P1: "P1 (Izin Dibayar)",
+    M: `M (Mangkir${d.SP_Level ? ` - ${d.SP_Level}` : ""})`
   };
   return mapLabel[st] || `${st}${sub}`;
 }
@@ -82,14 +381,18 @@ function formatStatusKerjaExcel(d) {
 function buildDetailRealisasiExcel(d) {
   const st = String(d.Status_Kerja || "LEMBUR").toUpperCase();
   const rawDetail = String(d.Detail_Realisasi_Pekerjaan || d.Detail_Rencana_Pekerjaan || "").trim();
+  const det = rawDetail.replace(/^\[[^\]]+\]\s*/g, "").trim();
   const statusDesc = formatStatusKerjaExcel(d);
 
   if (st === "LEMBUR" || st === "HK") {
-    return rawDetail || "-";
+    return det || "-";
   }
-  return rawDetail && rawDetail !== "-"
-    ? `[${statusDesc}] ${rawDetail}`
-    : statusDesc;
+
+  const defaultDesc = getDefaultDescByStatus(st, d.Sub_Cuti || "Cuti Tahunan");
+  if (!det || det === "-" || det === defaultDesc) {
+    return defaultDesc || statusDesc;
+  }
+  return `[${statusDesc}] ${det}`;
 }
 
 // =========================================================================
@@ -331,6 +634,11 @@ function isOlahShiftNphDept(dept) {
   return d === "PROSES 1" || d === "PROSES 2" || d === "KCP";
 }
 
+function isBreakdownDept(dept) {
+  const d = String(dept || "").trim().toUpperCase();
+  return d === "PROSES 1" || d === "PROSES 2" || d === "KCP" || d === "BENGKEL";
+}
+
 function parseAllowedMills(millCodeStr) {
   if (!millCodeStr || String(millCodeStr).toUpperCase() === "ALL") return ["ALL"];
   return String(millCodeStr).split(",").map(s => s.trim().toUpperCase()).filter(Boolean);
@@ -431,16 +739,20 @@ window.syncFromGoogleSheets = async function (showAlert = false) {
             const posVal = String(m.Position || "").trim().toUpperCase();
             const resolvedDept = resolveDepartmentFromCode(codeVal, m.Department);
 
+            const tmkClean = String(m.TMK || m.Tanggal_Masuk || "").trim();
+            const lahirClean = String(m.Tanggal_Lahir || m["Tanggal Lahir"] || "").trim();
             masterObj[sanitizeKey(empNo)] = {
               EmployeeNo: empNo,
+              Absen: String(m.Absen || "").trim(),
               Nama_Karyawan: String(m.Nama_Karyawan || "").trim(),
               Mill_Code: String(m.Mill_Code || "").trim().toUpperCase(),
               Department: resolvedDept,
               Position: posVal,
+              Tanggal_Lahir: lahirClean,
+              TMK: tmkClean,
+              Tanggal_Masuk: tmkClean,
               Status_Karyawan: String(m.Status_Karyawan || "Aktif").trim(),
-              Code: codeVal,
-              Tanggal_Masuk: String(m.Tanggal_Masuk || "").trim(),
-              Tanggal_Lahir: String(m.Tanggal_Lahir || "").trim()
+              Code: codeVal
             };
             countMaster++;
           }
@@ -468,50 +780,6 @@ window.syncFromGoogleSheets = async function (showAlert = false) {
   return false;
 };
 
-// ============================================================
-// TIMER IDLE 10 MENIT & PENGUNCIAN SESI (WAJIB KICK PAYROLL/ADMIN)
-// ============================================================
-const IDLE_TIMEOUT_MS = 10 * 60 * 1000; // 10 Menit (600.000 ms)
-const LAST_ACTIVITY_KEY = "sppl_v6_last_activity";
-let idleCheckTimer = null;
-
-function updateLastActivity() {
-  if (!currentUser || !currentUser.User_ID) return;
-  localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
-}
-
-["click", "mousemove", "keydown", "scroll", "touchstart"].forEach((evt) => {
-  window.addEventListener(evt, updateLastActivity, { passive: true });
-});
-
-function startIdleTimer() {
-  if (idleCheckTimer) clearInterval(idleCheckTimer);
-  updateLastActivity();
-
-  idleCheckTimer = setInterval(async () => {
-    if (!currentUser || !currentUser.User_ID) return;
-
-    const lastAct = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || Date.now());
-    if (Date.now() - lastAct >= IDLE_TIMEOUT_MS) {
-      clearInterval(idleCheckTimer);
-      try {
-        const sessRef = ref(db, `Active_Sessions/${sanitizeKey(currentUser.User_ID)}`);
-        await update(sessRef, {
-          Status: "LOCKED_TIMEOUT",
-          Expired_At: new Date().toISOString()
-        });
-      } catch (err) {
-        console.warn("Gagal mengunci sesi timeout:", err);
-      }
-
-      localStorage.removeItem("sppl_v6_user");
-      localStorage.removeItem(LAST_ACTIVITY_KEY);
-      currentUser = null;
-      alert("Sesi Anda otomatis keluar karena tidak ada aktivitas selama 10 menit. Akun terkunci—silakan hubungi Payroll atau Admin untuk Kick Sesi sebelum login kembali.");
-      location.reload();
-    }
-  }, 5000);
-}
 
 // ============================================================
 // 5. LOGIN, AUTO-RESTORE SAAT REFRESH, & UBAH PASSWORD SENDIRI
@@ -524,39 +792,19 @@ async function restoreSession() {
       if (parsed && parsed.User_ID) {
         const sessRef = ref(db, `Active_Sessions/${sanitizeKey(parsed.User_ID)}`);
         const sessSnap = await get(sessRef);
-        const lastAct = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || Date.now());
 
-        // Cek 1: Jika diam lebih dari 10 menit (termasuk saat refresh setelah > 10 menit)
-        if (Date.now() - lastAct >= IDLE_TIMEOUT_MS) {
-          await update(sessRef, {
-            Status: "LOCKED_TIMEOUT",
-            Expired_At: new Date().toISOString()
-          }).catch(() => {});
-          localStorage.removeItem("sppl_v6_user");
-          localStorage.removeItem(LAST_ACTIVITY_KEY);
-          alert("Sesi Anda sudah melewati batas 10 menit tanpa aktivitas. Hubungi Payroll atau Admin untuk Kick Sesi.");
-        } else if (sessSnap.exists()) {
+        if (sessSnap.exists()) {
           const sessData = sessSnap.val();
-          if (sessData.Status === "LOCKED_TIMEOUT") {
+          if (sessData.Device_ID && sessData.Device_ID !== DEVICE_ID) {
             localStorage.removeItem("sppl_v6_user");
-            localStorage.removeItem(LAST_ACTIVITY_KEY);
-            alert("Sesi Anda terkunci karena timeout 10 menit. Hubungi Payroll atau Admin untuk Kick Sesi.");
-          } else if (sessData.Device_ID && sessData.Device_ID !== DEVICE_ID) {
-            localStorage.removeItem("sppl_v6_user");
-            localStorage.removeItem(LAST_ACTIVITY_KEY);
             alert("Sesi Anda telah diambil alih oleh perangkat lain atau di-reset oleh Admin / Payroll.");
           } else {
-            // Sesi sah & belum 10 menit -> Tetap login saat Refresh!
             currentUser = parsed;
-            updateLastActivity();
             await initDashboard();
-            startIdleTimer();
             return;
           }
         } else {
-          // Sesi sudah di-kick oleh Payroll / Admin
           localStorage.removeItem("sppl_v6_user");
-          localStorage.removeItem(LAST_ACTIVITY_KEY);
         }
       }
     } catch (e) {
@@ -614,10 +862,7 @@ document.getElementById("login-form")?.addEventListener("submit", async (e) => {
     const sessionSnap = await get(sessionRef);
     if (sessionSnap.exists()) {
       const sVal = sessionSnap.val();
-      if (sVal.Status === "LOCKED_TIMEOUT") {
-        showLoginError(`Akun ${userId} terkunci karena melewati batas idle 10 menit tanpa logout. Hubungi Admin atau Payroll untuk Kick Sesi.`);
-        return;
-      }
+    
       if (sVal.Device_ID && sVal.Device_ID !== DEVICE_ID) {
         showLoginError(`Akun ${userId} sedang aktif di perangkat lain (${sVal.Device_ID}). Hubungi Admin atau Payroll untuk Kick Sesi.`);
         return;
@@ -634,9 +879,7 @@ document.getElementById("login-form")?.addEventListener("submit", async (e) => {
 
     currentUser = { User_ID: userId, ...userData };
     localStorage.setItem("sppl_v6_user", JSON.stringify(currentUser));
-    updateLastActivity();
     await initDashboard();
-    startIdleTimer();
   } catch (err) {
     console.error(err);
     showLoginError("Gagal terhubung ke server: " + err.message);
@@ -647,7 +890,6 @@ document.getElementById("login-form")?.addEventListener("submit", async (e) => {
 });
 
 async function performLogout() {
-  if (idleCheckTimer) clearInterval(idleCheckTimer);
   if (currentUser) {
     try {
       await remove(ref(db, `Active_Sessions/${sanitizeKey(currentUser.User_ID)}`));
@@ -656,7 +898,6 @@ async function performLogout() {
     }
   }
   localStorage.removeItem("sppl_v6_user");
-  localStorage.removeItem(LAST_ACTIVITY_KEY);
   currentUser = null;
   document.getElementById("app-shell")?.classList.add("hidden");
   document.getElementById("login-screen")?.classList.remove("hidden");
@@ -1294,8 +1535,9 @@ document.getElementById("btn-open-rencana")?.addEventListener("click", () => {
 
     renderRencanaModalRows();
   };
-
-  document.getElementById("rencana-tanggal").value = getTodayStr();
+const tglInput = document.getElementById("rencana-tanggal");
+  tglInput.value = getTodayStr();
+  tglInput.onchange = () => renderRencanaModalRows();
   window.onRencanaWilayahChange();
   document.getElementById("modal-rencana")?.classList.remove("hidden");
 });
@@ -1303,13 +1545,58 @@ document.getElementById("btn-open-rencana")?.addEventListener("click", () => {
 window.changeRencanaStatusKerja = function (idx, newStatus) {
   const row = modalRencanaRows[idx];
   if (!row) return;
+
+  const tglRef = document.getElementById("rencana-tanggal")?.value || getTodayStr();
+  const spInfo = getEmployeeSpAndLockStatus(row.EmployeeNo, tglRef);
+
+  if (newStatus === "LEMBUR" && spInfo.isOvertimeLocked) {
+    alert(
+      `⛔ AKSES LEMBUR TERKUNCI!\n\n` +
+      `Karyawan: ${row.Nama_Karyawan} (${row.EmployeeNo})\n` +
+      `Status Sanksi: ${spInfo.activeLock.spLabel} (Kejadian Mangkir: ${formatDateDDMMYYYY(spInfo.activeLock.eventIso)})\n` +
+      `Masa Kunci Lembur: ${formatDateDDMMYYYY(spInfo.activeLock.lockStartIso)} s/d ${formatDateDDMMYYYY(spInfo.activeLock.lockEndIso)}\n` +
+      `Sisa Waktu Kunci: ${spInfo.remainingLockDays} hari lagi.\n\n` +
+      `Karyawan hanya dapat dipilih HK atau status ketidakhadiran lainnya.`
+    );
+    row.Status_Kerja = "HK";
+    renderRencanaModalRows();
+    return;
+  }
+
   row.Status_Kerja = newStatus;
+
+  const q = getEmployeeLeaveQuotaSummary(row.EmployeeNo, tglRef);
+  if (newStatus === "CT") {
+    if (!q.hasTmk) {
+      alert(`⚠️ PERINGATAN: Data TMK ${row.Nama_Karyawan} (${row.EmployeeNo}) belum terisi di Data_Master!`);
+    } else if (!q.eligibleCt) {
+      alert(`⚠️ PERINGATAN: ${row.Nama_Karyawan} belum genap masa kerja 1 tahun (TMK: ${q.tmkStr}). Kuota Cuti Tahunan masih 0 hari!`);
+    } else if (q.ctRemaining <= 0) {
+      alert(`⚠️ PERINGATAN SALDO HABIS: Kuota Cuti Tahunan (CT) ${row.Nama_Karyawan} sudah 0 hari (Terpakai ${q.ctUsed}/${q.ctBudget} hari pada periode ${q.periodLabel})!`);
+    }
+  } else if (newStatus === "ITD") {
+    if (q.itdRemaining <= 0) {
+      alert(`⚠️ PERINGATAN SALDO HABIS: Kuota ITD ${row.Nama_Karyawan} sudah 0 hari (Terpakai ${q.itdUsed}/${q.itdBudget} hari pada periode ${q.periodLabel})!`);
+    }
+  } else if (newStatus === "M") {
+    const spLevel = spInfo.nextSpLabelOnRef;
+    row.SP_Level = spLevel;
+    const prevNote = spInfo.activeSp6Months
+      ? `\nRiwayat Aktif: ${spInfo.activeSp6Months.spLabel} tgl ${formatDateDDMMYYYY(spInfo.activeSp6Months.eventIso)} (masih berlaku 6 bln s/d ${formatDateDDMMYYYY(spInfo.activeSp6Months.validUntilIso)}).`
+      : "";
+    alert(
+      `⚠️ PERINGATAN MANGKIR (M) — WAJIB LAMPIRKAN ${spLevel}!\n\n` +
+      `Karyawan: ${row.Nama_Karyawan} (${row.EmployeeNo})${prevNote}\n` +
+      `Sanksi Otomatis: Kunci lembur selama ${spInfo.nextSpLevelOnRef} bulan setelah disetujui.`
+    );
+  }
 
   if (newStatus === "LEMBUR") {
     row.Jam_Mulai_Rencana = "";
     row.Jam_Selesai_Rencana = "";
     row.Total_Jam_Rencana = "00:00";
-    if (["CT -", "S -", "ITD -", "P1 -"].some(pref => String(row.Detail_Rencana_Pekerjaan || "").startsWith(pref))) {
+    row.SP_Level = "";
+    if (["CT -", "S -", "ITD -", "P1 -", "M -"].some(pref => String(row.Detail_Rencana_Pekerjaan || "").startsWith(pref))) {
       row.Detail_Rencana_Pekerjaan = "";
     }
   } else {
@@ -1317,9 +1604,10 @@ window.changeRencanaStatusKerja = function (idx, newStatus) {
     row.Jam_Selesai_Rencana = "00:00";
     row.Total_Jam_Rencana = "00:00";
     if (newStatus === "CT" && !row.Sub_Cuti) row.Sub_Cuti = "Cuti Tahunan";
+    if (newStatus !== "M") row.SP_Level = "";
     if (newStatus !== "HK") {
-      row.Detail_Rencana_Pekerjaan = getDefaultDescByStatus(newStatus, row.Sub_Cuti);
-    } else if (["CT -", "S -", "ITD -", "P1 -"].some(pref => String(row.Detail_Rencana_Pekerjaan || "").startsWith(pref))) {
+      row.Detail_Rencana_Pekerjaan = getDefaultDescByStatus(newStatus, row.Sub_Cuti, row.SP_Level || spInfo.nextSpLabelOnRef);
+    } else if (["CT -", "S -", "ITD -", "P1 -", "M -"].some(pref => String(row.Detail_Rencana_Pekerjaan || "").startsWith(pref))) {
       row.Detail_Rencana_Pekerjaan = "";
     }
   }
@@ -1330,6 +1618,13 @@ window.changeRencanaSubCuti = function (idx, subVal) {
   const row = modalRencanaRows[idx];
   if (!row) return;
   row.Sub_Cuti = subVal;
+  if (subVal === "Cuti Tahunan") {
+    const tglRef = document.getElementById("rencana-tanggal")?.value || getTodayStr();
+    const q = getEmployeeLeaveQuotaSummary(row.EmployeeNo, tglRef);
+    if (!q.eligibleCt || q.ctRemaining <= 0) {
+      alert(`⚠️ PERINGATAN: Sisa kuota Cuti Tahunan ${row.Nama_Karyawan} adalah ${q.ctRemaining} hari (TMK: ${q.tmkStr}).`);
+    }
+  }
   row.Detail_Rencana_Pekerjaan = getDefaultDescByStatus("CT", subVal);
   renderRencanaModalRows();
 };
@@ -1339,36 +1634,85 @@ function renderRencanaModalRows() {
   const thJenisCuti = document.getElementById("th-rencana-jenis-cuti");
   const mill = document.getElementById("rencana-mill").value.trim().toUpperCase();
   const dept = document.getElementById("rencana-dept").value.trim().toUpperCase();
-  const hasAnyCuti = modalRencanaRows.some(r => r.Status_Kerja === "CT");
+  const tglRef = document.getElementById("rencana-tanggal")?.value || getTodayStr();
 
   if (thJenisCuti) {
-    thJenisCuti.style.display = hasAnyCuti ? "" : "none";
+    thJenisCuti.style.display = "";
   }
 
   if (modalRencanaRows.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="${hasAnyCuti ? 9 : 8}" style="text-align:center;color:#64748b;padding:16px;">Belum ada karyawan aktif pada Mill ${mill} - ${dept}.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:#64748b;padding:16px;">Belum ada karyawan aktif pada Mill ${mill} - ${dept}.</td></tr>`;
     return;
   }
 
   tbody.innerHTML = modalRencanaRows.map((row, idx) => {
+    const spInfo = getEmployeeSpAndLockStatus(row.EmployeeNo, tglRef);
+    // Jika terkunci lemburnya, paksa turun ke HK jika sebelumnya LEMBUR
+    if (spInfo.isOvertimeLocked && row.Status_Kerja === "LEMBUR") {
+      row.Status_Kerja = "HK";
+      row.Jam_Mulai_Rencana = "00:00";
+      row.Jam_Selesai_Rencana = "00:00";
+      row.Total_Jam_Rencana = "00:00";
+    }
+
     const isLembur = row.Status_Kerja === "LEMBUR";
     const isCuti = row.Status_Kerja === "CT";
+    const isItd = row.Status_Kerja === "ITD";
+    const isMangkir = row.Status_Kerja === "M";
     const isDetailEditable = requiresMandatoryWorkDetail(row.Status_Kerja, row.Sub_Cuti);
     const safeDesc = escapeHtml(row.Detail_Rencana_Pekerjaan || "");
+    const q = getEmployeeLeaveQuotaSummary(row.EmployeeNo, tglRef);
 
-    const statusOpts = STATUS_KERJA_OPTIONS.map(opt =>
-      `<option value="${opt.code}" ${opt.code === row.Status_Kerja ? "selected" : ""}>${opt.label}</option>`
-    ).join("");
+    const statusOpts = STATUS_KERJA_OPTIONS.map(opt => {
+      const lockDisabled = (opt.code === "LEMBUR" && spInfo.isOvertimeLocked) ? "disabled" : "";
+      const lockSuffix = (opt.code === "LEMBUR" && spInfo.isOvertimeLocked) ? " 🔒 [Terkunci SP]" : "";
+      return `<option value="${opt.code}" ${opt.code === row.Status_Kerja ? "selected" : ""} ${lockDisabled}>${opt.label}${lockSuffix}</option>`;
+    }).join("");
 
-    const cutiCellHtml = hasAnyCuti ? `
-      <td style="background:${isCuti ? "#fffbeb" : "transparent"};">
+    const ctColor = (!q.eligibleCt || q.ctRemaining <= 0) ? "#dc2626" : "#15803d";
+    const itdColor = q.itdRemaining <= 0 ? "#dc2626" : "#0369a1";
+    const quotaBadgeHtml = `
+      <div style="font-size:0.72rem;line-height:1.35;margin-bottom:${isCuti ? "5px" : "0"};">
+        <span style="color:${ctColor};font-weight:700;">CT: ${q.ctRemaining}/${q.ctBudget} hr</span> •
+        <span style="color:${itdColor};font-weight:700;">ITD: ${q.itdRemaining}/${q.itdBudget} hr</span>
+        <div style="color:#64748b;font-size:0.68rem;">TMK: ${q.tmkStr}</div>
+      </div>
+    `;
+
+    const spCountdownBanner = spInfo.isOvertimeLocked
+      ? `<div style="margin-top:4px;padding:4px 6px;background:#fef2f2;border:1px solid #fca5a5;border-radius:6px;font-size:0.7rem;color:#991b1b;font-weight:700;">
+           🔒 Kunci Lembur ${spInfo.activeLock.spLabel}: Sisa <u>${spInfo.remainingLockDays} hari</u> (s/d ${formatDateDDMMYYYY(spInfo.activeLock.lockEndIso)})
+         </div>`
+      : (spInfo.activeSp6Months
+        ? `<div style="margin-top:4px;font-size:0.69rem;color:#b45309;font-weight:600;">
+             ⚠️ Aktif ${spInfo.activeSp6Months.spLabel} (berlaku s/d ${formatDateDDMMYYYY(spInfo.activeSp6Months.validUntilIso)})
+           </div>`
+        : "");
+
+    const mangkirBanner = isMangkir
+      ? `<div style="margin-top:4px;padding:3px 6px;background:#fee2e2;border-radius:5px;font-size:0.71rem;color:#b91c1c;font-weight:700;">
+           📄 Wajib Lampirkan ${row.SP_Level || spInfo.nextSpLabelOnRef}
+         </div>`
+      : "";
+
+    const warnBannerHtml = (isCuti && (!row.Sub_Cuti || row.Sub_Cuti === "Cuti Tahunan") && (!q.eligibleCt || q.ctRemaining <= 0))
+      ? `<div style="font-size:0.7rem;color:#b91c1c;font-weight:700;margin-top:3px;">⚠️ Saldo Cuti Tahunan 0 hari!</div>`
+      : (isItd && q.itdRemaining <= 0
+        ? `<div style="font-size:0.7rem;color:#b91c1c;font-weight:700;margin-top:3px;">⚠️ Saldo ITD 0 hari!</div>`
+        : "");
+
+    const cutiCellHtml = `
+      <td style="background:${isCuti ? "#fffbeb" : (isItd && q.itdRemaining <= 0 ? "#fef2f2" : "transparent")};">
+        ${quotaBadgeHtml}
         ${isCuti ? `
-          <select style="width:100%;background:#fef3c7;border-color:#f59e0b;font-weight:600;color:#78350f;" onchange="changeRencanaSubCuti(${idx}, this.value)">
+          <select style="width:100%;background:#fef3c7;border-color:#f59e0b;font-weight:600;color:#78350f;font-size:0.78rem;" onchange="changeRencanaSubCuti(${idx}, this.value)">
             ${CUTI_SUB_OPTIONS.map(c => `<option value="${c}" ${c === row.Sub_Cuti ? "selected" : ""}>${c}</option>`).join("")}
           </select>
-        ` : `<span style="color:#94a3b8;">—</span>`}
+        ` : ""}
+        ${warnBannerHtml}
+        ${mangkirBanner}
       </td>
-    ` : "";
+    `;
 
     let descPlaceholder = "Wajib isi keterangan kerja...";
     if (row.Status_Kerja === "LEMBUR") descPlaceholder = "Wajib isi uraian pekerjaan lembur...";
@@ -1379,10 +1723,10 @@ function renderRencanaModalRows() {
       : `<input type="text" class="rencana-desc-input" data-idx="${idx}" style="min-width:250px;background:#f1f5f9;font-weight:600;color:#334155;" value="${safeDesc}" readonly />`;
 
     return `
-      <tr style="${isLembur ? "background:#eff6ff;" : (isCuti ? "background:#fffdf5;" : "")}">
+      <tr style="${isLembur ? "background:#eff6ff;" : (isCuti ? "background:#fffdf5;" : (isMangkir ? "background:#fff1f2;" : ""))}">
         <td>${idx + 1}</td>
         <td><strong>${row.EmployeeNo}</strong></td>
-        <td><strong>${row.Nama_Karyawan}</strong><br><small style="color:#64748b;">${row.Position}</small></td>
+        <td><strong>${row.Nama_Karyawan}</strong><br><small style="color:#64748b;">${row.Position}</small>${spCountdownBanner}</td>
         <td>
           <select style="width:100%;font-weight:600;" onchange="changeRencanaStatusKerja(${idx}, this.value)">${statusOpts}</select>
         </td>
@@ -1473,18 +1817,52 @@ document.getElementById("form-rencana")?.addEventListener("submit", async (e) =>
 // =========================================================================
 // 8. VIEW B: REALISASI LEMBUR (KARTU OTOMATIS DARI APPROVED MM)
 // =========================================================================
+window.unlockLateRealisasi = async function (idRencana) {
+  if (currentUser?.Role !== "Payroll" && currentUser?.Role !== "Admin") {
+    alert("Hanya Payroll atau Admin yang dapat membuka kunci Realisasi terlambat.");
+    return;
+  }
+  const alasan = prompt(`Masukkan keterangan / alasan membuka kunci Realisasi terlambat untuk ${idRencana} (Wajib diisi):`);
+  if (alasan === null) return;
+  const cleanAlasan = String(alasan).trim();
+  if (!cleanAlasan) {
+    alert("Keterangan alasan buka kunci wajib diisi!");
+    return;
+  }
+
+  try {
+    const unlockedBy = `${currentUser.Nama_Lengkap || currentUser.User_ID} (${currentUser.Role})`;
+    const nowStr = new Date().toLocaleString("id-ID");
+    const payload = {
+      Realisasi_Unlocked: true,
+      Unlock_Reason: cleanAlasan,
+      Unlocked_By: unlockedBy,
+      Unlocked_At: nowStr
+    };
+    await update(ref(db, `Rencana_Lembur/${idRencana}`), payload);
+    const planObj = allRencana.find(p => p.ID_Rencana === idRencana);
+    if (planObj) Object.assign(planObj, payload);
+
+    alert(`Realisasi untuk ${idRencana} berhasil dibuka kuncinya!`);
+    renderReadyForRealisasiCards();
+  } catch (err) {
+    console.error("Gagal unlock realisasi:", err);
+    alert("Gagal membuka kunci: " + err.message);
+  }
+};
+
 function renderReadyForRealisasiCards() {
   const sec = document.getElementById("ready-for-realisasi-section");
   const container = document.getElementById("ready-for-realisasi-cards");
   if (!sec || !container) return;
 
-  const canCreate = ["PJ", "Admin"].includes(currentUser.Role);
-  if (!canCreate) {
+  const canView = ["PJ", "Payroll", "Admin"].includes(currentUser.Role);
+  if (!canView) {
     sec.classList.add("hidden");
     return;
   }
 
-  const isAllDept = String(currentUser.Department || "").toUpperCase() === "ALL";
+  const isAllDept = String(currentUser.Department || "").toUpperCase() === "ALL" || currentUser.Role === "Payroll";
   const readyPlans = allRencana
     .filter(p =>
       p.Status_Rencana === "Approved MM" &&
@@ -1502,16 +1880,48 @@ function renderReadyForRealisasiCards() {
   sec.classList.remove("hidden");
   container.innerHTML = readyPlans.map(p => {
     const lemburCount = (p.Details || []).filter(d => d.Status_Kerja === "LEMBUR").length;
+    const isLate = isPastPjDeadline(p.Tanggal_Lembur);
+    const isUnlocked = Boolean(p.Realisasi_Unlocked);
+    const isLockedForPj = isLate && !isUnlocked && currentUser.Role === "PJ";
+    const canUnlockBtn = isLate && !isUnlocked && (currentUser.Role === "Payroll" || currentUser.Role === "Admin");
+
+    const borderCol = isLockedForPj ? "#ef4444" : (isUnlocked ? "#f59e0b" : "#3b82f6");
+    const bgCol = isLockedForPj ? "#fef2f2" : "#ffffff";
+    const pillHtml = isLockedForPj
+      ? `<span class="role-pill" style="background:#fee2e2;color:#b91c1c;">TERLAMBAT (Lewat H+1 09:00)</span>`
+      : (isUnlocked
+        ? `<span class="role-pill" style="background:#fef3c7;color:#92400e;">🔓 Dibuka Payroll</span>`
+        : `<span class="role-pill" style="background:#dcfce7;color:#166534;">Approved MM</span>`);
+
+    const noteHtml = isLockedForPj
+      ? `<p style="margin:6px 0 0;font-size:0.8rem;color:#b91c1c;font-weight:600;">⚠️ Terlambat mengajukan Realisasi — Hubungi Payroll untuk membuka kunci.</p>`
+      : (isUnlocked
+        ? `<p style="margin:6px 0 0;font-size:0.8rem;color:#92400e;"><strong>Alasan Unlock (${escapeHtml(p.Unlocked_By || "Payroll")}):</strong> ${escapeHtml(p.Unlock_Reason || "-")}</p>`
+        : "");
+
+    let actionBtnHtml = "";
+    if (canUnlockBtn) {
+      actionBtnHtml = `<button type="button" class="btn btn-sm btn-warning btn-block" onclick="event.stopPropagation(); unlockLateRealisasi('${p.ID_Rencana}')">🔓 Unlock Realisasi (Isi Keterangan)</button>`;
+    } else if (isLockedForPj) {
+      actionBtnHtml = `<button type="button" class="btn btn-sm btn-block" style="background:#e2e8f0;color:#64748b;cursor:not-allowed;" disabled>🔒 Terkunci — Hubungi Payroll</button>`;
+    } else {
+      actionBtnHtml = `<span class="btn btn-sm btn-primary btn-block">✏️ Klik untuk Lanjut Isi Realisasi Lembur</span>`;
+    }
+
+    const cardClickAttr = isLockedForPj ? "" : `onclick="openRealisasiModalForPlan('${p.ID_Rencana}')"`;
+    const cursorStyle = isLockedForPj ? "default" : "pointer";
+
     return `
-      <div class="panel-box" style="cursor:pointer;border:2px solid #3b82f6;background:#ffffff;transition:0.15s;" onclick="openRealisasiModalForPlan('${p.ID_Rencana}')">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;">
+      <div class="panel-box" style="cursor:${cursorStyle};border:2px solid ${borderCol};background:${bgCol};transition:0.15s;" ${cardClickAttr}>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;flex-wrap:wrap;">
           <strong style="color:#1d4ed8;">📋 ${p.ID_Rencana}</strong>
-          <span class="role-pill" style="background:#dcfce7;color:#166534;">Approved MM</span>
+          ${pillHtml}
         </div>
-        <p style="margin:3px 0;font-size:0.85rem;"><strong>${p.Mill_Code}</strong> — ${p.Department} | <strong>Tgl Lembur:</strong> ${p.Tanggal_Lembur}</p>
-        <p style="margin:3px 0;font-size:0.82rem;color:#475569;">Total Roster: <strong>${(p.Details || []).length} Orang</strong> (Lembur: ${lemburCount} Orang)</p>
+        <p style="margin:3px 0;font-size:0.85rem;"><strong>${p.Mill_Code}</strong> - ${p.Department} | <strong>Tgl Lembur:</strong> ${p.Tanggal_Lembur}</p>
+        <p style="margin:3px 0;font-size:0.82rem;color:#475569;">Total Roster: <strong>${(p.Details || []).length} Orang</strong> (Lembur: ${lemburCount})</p>
+        ${noteHtml}
         <div style="margin-top:10px;">
-          <span class="btn btn-sm btn-primary btn-block">✏️ Klik untuk Lanjut Isi Realisasi Lembur</span>
+          ${actionBtnHtml}
         </div>
       </div>
     `;
@@ -1576,6 +1986,7 @@ window.renderRealisasiList = function () {
       <p style="margin:4px 0;font-size:0.86rem;"><strong>Ref Rencana:</strong> ${item.ID_Rencana}</p>
       <p style="margin:4px 0;font-size:0.86rem;"><strong>Wilayah:</strong> ${item.Mill_Code} — ${item.Department} | <strong>Tgl Lembur:</strong> ${item.Tanggal_Lembur}</p>
       ${isOlahShiftNphDept(item.Department) ? `<p style="margin:4px 0;font-size:12px;color:#0369a1;"><strong>Olah:</strong> ${item.Jam_Mulai_Olah}-${item.Jam_Selesai_Olah} (${item.Jam_Operasional}) | <strong>Shift:</strong> ${item.Jam_Mulai_Shift}-${item.Jam_Selesai_Shift} | <strong>NPH:</strong> ${item.Status_NPH} (${item.Total_Jam_NPH})</p>` : ""}
+      ${isBreakdownDept(item.Department) ? `<p style="margin:4px 0;font-size:12px;color:#b45309;"><strong>Break Down:</strong> ${item.Status_Breakdown || "Tidak Ada Break Down"}${item.Status_Breakdown === "Ada Break Down" ? ` (${item.Jam_Mulai_Breakdown || "00:00"}-${item.Jam_Selesai_Breakdown || "00:00"} | ${item.Total_Jam_Breakdown || "00:00"})` : ""}</p>` : ""}
       <div style="margin-top:12px;">
         <button class="btn btn-sm btn-primary" onclick="openDetailModal('REALISASI', '${item.ID_Realisasi}')">🔍 Buka Detail, Revisi &amp; Approval</button>
       </div>
@@ -1592,19 +2003,35 @@ document.getElementById("realisasi-pilih-rencana")?.addEventListener("change", (
 });
 
 window.recalcOlahAndNph = function () {
-  const mOlah = document.getElementById("rea-mulai-olah").value;
-  const sOlah = document.getElementById("rea-selesai-olah").value;
-  document.getElementById("rea-jam-operasional").value =
-    (isValidTimeHHMM(mOlah) && isValidTimeHHMM(sOlah)) ? calcDurationHHMM(mOlah, sOlah) : "";
+  const mOlah = document.getElementById("rea-mulai-olah")?.value || "";
+  const sOlah = document.getElementById("rea-selesai-olah")?.value || "";
+  const opEl = document.getElementById("rea-jam-operasional");
+  if (opEl) {
+    opEl.value = (isValidTimeHHMM(mOlah) && isValidTimeHHMM(sOlah)) ? calcDurationHHMM(mOlah, sOlah) : "";
+  }
 
-  const stNph = document.getElementById("rea-status-nph").value;
-  if (stNph === "Ada NPH") {
-    const mNph = document.getElementById("rea-mulai-nph").value;
-    const sNph = document.getElementById("rea-selesai-nph").value;
-    document.getElementById("rea-total-nph").value =
-      (isValidTimeHHMM(mNph) && isValidTimeHHMM(sNph)) ? calcDurationHHMM(mNph, sNph) : "";
-  } else {
-    document.getElementById("rea-total-nph").value = "00:00";
+  const stNph = document.getElementById("rea-status-nph")?.value || "Tidak Ada NPH";
+  const totNphEl = document.getElementById("rea-total-nph");
+  if (totNphEl) {
+    if (stNph === "Ada NPH") {
+      const mNph = document.getElementById("rea-mulai-nph")?.value || "";
+      const sNph = document.getElementById("rea-selesai-nph")?.value || "";
+      totNphEl.value = (isValidTimeHHMM(mNph) && isValidTimeHHMM(sNph)) ? calcDurationHHMM(mNph, sNph) : "";
+    } else {
+      totNphEl.value = "00:00";
+    }
+  }
+
+  const stBd = document.getElementById("rea-status-breakdown")?.value || "Tidak Ada Break Down";
+  const totBdEl = document.getElementById("rea-total-breakdown");
+  if (totBdEl) {
+    if (stBd === "Ada Break Down") {
+      const mBd = document.getElementById("rea-mulai-breakdown")?.value || "";
+      const sBd = document.getElementById("rea-selesai-breakdown")?.value || "";
+      totBdEl.value = (isValidTimeHHMM(mBd) && isValidTimeHHMM(sBd)) ? calcDurationHHMM(mBd, sBd) : "";
+    } else {
+      totBdEl.value = "00:00";
+    }
   }
 };
 
@@ -1618,18 +2045,34 @@ window.toggleNphInputs = function () {
   window.recalcOlahAndNph();
 };
 
+window.toggleBreakdownInputs = function () {
+  const isAda = document.getElementById("rea-status-breakdown")?.value === "Ada Break Down";
+  document.querySelectorAll(".breakdown-time-field").forEach(el => el.classList.toggle("hidden", !isAda));
+  if (!isAda) {
+    const mBd = document.getElementById("rea-mulai-breakdown");
+    const sBd = document.getElementById("rea-selesai-breakdown");
+    if (mBd) mBd.value = "";
+    if (sBd) sBd.value = "";
+  }
+  window.recalcOlahAndNph();
+};
+
 function populateRealisasiFromPlan(idPlan) {
   const plan = allRencana.find(p => p.ID_Rencana === idPlan);
   if (!plan) return;
 
   document.getElementById("realisasi-tanggal").value = plan.Tanggal_Lembur;
   const latePj = isPastPjDeadline(plan.Tanggal_Lembur);
+  const isUnlocked = Boolean(plan.Realisasi_Unlocked);
   const cutoffEl = document.getElementById("realisasi-cutoff-info");
   const btnSub = document.getElementById("btn-submit-realisasi");
 
-  if (latePj && currentUser.Role !== "Admin") {
-    cutoffEl.value = "TERKUNCI (Batas PJ Lewat H+1 Pukul 09:00)";
+  if (latePj && !isUnlocked && currentUser.Role !== "Admin" && currentUser.Role !== "Payroll") {
+    cutoffEl.value = "TERKUNCI (Batas PJ Lewat H+1 Pukul 09:00 — Hubungi Payroll)";
     btnSub.disabled = true;
+  } else if (latePj && isUnlocked) {
+    cutoffEl.value = `DIBUKA PAYROLL (${plan.Unlock_Reason || "-"})`;
+    btnSub.disabled = false;
   } else {
     cutoffEl.value = "AMAN (Sebelum Batas PJ H+1 Pukul 09:00)";
     btnSub.disabled = false;
@@ -1647,6 +2090,18 @@ function populateRealisasiFromPlan(idPlan) {
     document.getElementById("rea-mulai-nph").value = "";
     document.getElementById("rea-selesai-nph").value = "";
     window.toggleNphInputs();
+  }
+
+  const showBreakdownPanel = isBreakdownDept(plan.Department);
+  document.getElementById("panel-breakdown")?.classList.toggle("hidden", !showBreakdownPanel);
+  if (showBreakdownPanel) {
+    const stBdEl = document.getElementById("rea-status-breakdown");
+    if (stBdEl) stBdEl.value = "Tidak Ada Break Down";
+    const mBdEl = document.getElementById("rea-mulai-breakdown");
+    const sBdEl = document.getElementById("rea-selesai-breakdown");
+    if (mBdEl) mBdEl.value = "";
+    if (sBdEl) sBdEl.value = "";
+    window.toggleBreakdownInputs();
   }
 
   modalRealisasiRows = (plan.Details || []).map(d => {
@@ -1679,12 +2134,43 @@ window.onRealisasiStatusChange = function (idx, newStatus) {
   }
 
   const nextSt = String(newStatus || "LEMBUR").toUpperCase();
+  const tglRea = document.getElementById("realisasi-tanggal")?.value || getTodayStr();
+  const spInfo = getEmployeeSpAndLockStatus(row.EmployeeNo, tglRea);
+
+  if (nextSt === "LEMBUR" && spInfo.isOvertimeLocked) {
+    alert(
+      `⛔ AKSES LEMBUR TERKUNCI!\n\n` +
+      `Karyawan: ${row.Nama_Karyawan} (${row.EmployeeNo})\n` +
+      `Status Sanksi: ${spInfo.activeLock.spLabel} • Sisa Kunci: ${spInfo.remainingLockDays} hari (s/d ${formatDateDDMMYYYY(spInfo.activeLock.lockEndIso)}).`
+    );
+    row.Status_Kerja = "HK";
+    renderRealisasiModalRows();
+    return;
+  }
+
   row.Status_Kerja = nextSt;
+  const qRea = getEmployeeLeaveQuotaSummary(row.EmployeeNo, tglRea);
 
   if (nextSt === "CT") {
     row.Sub_Cuti = row.Sub_Cuti || "Cuti Tahunan";
+    row.SP_Level = "";
+    if (row.Sub_Cuti === "Cuti Tahunan" && (!qRea.eligibleCt || qRea.ctRemaining <= 0)) {
+      alert(`⚠️ PERINGATAN SALDO HABIS: Kuota Cuti Tahunan ${row.Nama_Karyawan} sudah 0 hari (TMK: ${qRea.tmkStr})!`);
+    }
+  } else if (nextSt === "M") {
+    row.Sub_Cuti = "";
+    row.SP_Level = spInfo.nextSpLabelOnRef;
+    alert(
+      `⚠️ PERINGATAN MANGKIR (M) — WAJIB LAMPIRKAN ${row.SP_Level}!\n\n` +
+      `Karyawan: ${row.Nama_Karyawan} (${row.EmployeeNo})\n` +
+      `Kunci lembur otomatis selama ${spInfo.nextSpLevelOnRef} bulan setelah disetujui.`
+    );
   } else {
     row.Sub_Cuti = "";
+    row.SP_Level = "";
+    if (nextSt === "ITD" && qRea.itdRemaining <= 0) {
+      alert(`⚠️ PERINGATAN SALDO HABIS: Kuota ITD ${row.Nama_Karyawan} sudah 0 hari (TMK: ${qRea.tmkStr})!`);
+    }
   }
 
   if (nextSt !== "LEMBUR") {
@@ -1694,7 +2180,7 @@ window.onRealisasiStatusChange = function (idx, newStatus) {
 
     const defaultDesc = nextSt === "HK"
       ? "Batal lembur - Kerja normal (HK)"
-      : `Batal lembur - ${getDefaultDescByStatus(nextSt, row.Sub_Cuti) || nextSt}`;
+      : `Batal lembur - ${getDefaultDescByStatus(nextSt, row.Sub_Cuti, row.SP_Level || spInfo.nextSpLabelOnRef) || nextSt}`;
     row.Detail_Realisasi_Pekerjaan = defaultDesc;
   } else {
     if (row.Jam_Mulai_Realisasi === "00:00") row.Jam_Mulai_Realisasi = row.Jam_Mulai_Rencana !== "00:00" ? row.Jam_Mulai_Rencana : "";
@@ -1722,7 +2208,18 @@ window.onRealisasiSubCutiChange = function (idx, newSub) {
 function renderRealisasiModalRows() {
   const tbody = document.getElementById("realisasi-detail-tbody");
   if (!tbody) return;
+  const tglRea = document.getElementById("realisasi-tanggal")?.value || getTodayStr();
+
   tbody.innerHTML = modalRealisasiRows.map((r, idx) => {
+    const spInfo = getEmployeeSpAndLockStatus(r.EmployeeNo, tglRea);
+    if (spInfo.isOvertimeLocked && String(r.Status_Kerja || "").toUpperCase() === "LEMBUR") {
+      r.Status_Kerja = "HK";
+      r.Jam_Mulai_Realisasi = "00:00";
+      r.Jam_Selesai_Realisasi = "00:00";
+      r.Total_Jam_Realisasi = "00:00";
+      r.Detail_Realisasi_Pekerjaan = "Batal lembur - Terkunci SP";
+    }
+
     const planSt = String(r.Status_Rencana || r.Status_Kerja || "LEMBUR").toUpperCase();
     const st = String(r.Status_Kerja || "LEMBUR").toUpperCase();
     const isNonLembur = st !== "LEMBUR";
@@ -1730,15 +2227,23 @@ function renderRealisasiModalRows() {
     const isDetailEditable = requiresMandatoryWorkDetail(st, r.Sub_Cuti);
     const safeDesc = escapeHtml(r.Detail_Realisasi_Pekerjaan || "");
 
-    const statusOptionsHtml = STATUS_KERJA_OPTIONS.map(opt =>
-      `<option value="${opt.code}" ${st === opt.code ? "selected" : ""}>${opt.label}</option>`
-    ).join("");
+    const statusOptionsHtml = STATUS_KERJA_OPTIONS.map(opt => {
+      const lockDisabled = (opt.code === "LEMBUR" && spInfo.isOvertimeLocked) ? "disabled" : "";
+      const lockSuffix = (opt.code === "LEMBUR" && spInfo.isOvertimeLocked) ? " 🔒" : "";
+      return `<option value="${opt.code}" ${st === opt.code ? "selected" : ""} ${lockDisabled}>${opt.label}${lockSuffix}</option>`;
+    }).join("");
 
     const subCutiHtml = st === "CT"
-      ? `<select style="margin-top:4px;width:100%;padding:4px 6px;font-size:0.8rem;" onchange="onRealisasiSubCutiChange(${idx}, this.value)">
-           ${CUTI_SUB_OPTIONS.map(c => `<option value="${c}" ${(r.Sub_Cuti || "Cuti Tahunan") === c ? "selected" : ""}>${c}</option>`).join("")}
-         </select>`
+      ? `<select style="display:block;width:100%;max-width:210px;margin-top:5px;padding:4px 6px;font-size:0.8rem;" onchange="onRealisasiSubCutiChange(${idx}, this.value)">
+          ${CUTI_SUB_OPTIONS.map(c => `<option value="${c}" ${(r.Sub_Cuti || "Cuti Tahunan") === c ? "selected" : ""}>${c}</option>`).join("")}
+        </select>`
       : "";
+
+    const spBadgeRea = spInfo.isOvertimeLocked
+      ? `<div style="font-size:0.69rem;color:#991b1b;font-weight:700;margin-top:3px;">🔒 Kunci ${spInfo.activeLock.spLabel}: sisa ${spInfo.remainingLockDays} hr</div>`
+      : (st === "M"
+        ? `<div style="font-size:0.69rem;color:#b91c1c;font-weight:700;margin-top:3px;">📄 Wajib ${r.SP_Level || spInfo.nextSpLabelOnRef}</div>`
+        : "");
 
     const revisiBadgeHtml = isRevised
       ? `<div style="font-size:0.72rem;color:#b45309;font-weight:600;margin-top:3px;">Revisi: ${planSt} → ${st}</div>`
@@ -1746,15 +2251,15 @@ function renderRealisasiModalRows() {
 
     return `
       <tr>
-        <td><strong>${r.EmployeeNo}</strong></td>
-        <td>${r.Nama_Karyawan} <small style="color:#64748b;">(${r.Code || "-"})</small></td>
-        <td>
-          <select style="min-width:155px;padding:5px 6px;font-size:0.82rem;" onchange="onRealisasiStatusChange(${idx}, this.value)">
-            ${statusOptionsHtml}
-          </select>
-          ${subCutiHtml}
-          ${revisiBadgeHtml}
-        </td>
+      <td><strong>${r.EmployeeNo}</strong></td>
+      <td>${r.Nama_Karyawan} <small style="color:#64748b;">(${r.Code || "-"})</small>${spBadgeRea}</td>
+      <td style="min-width:190px;max-width:220px;vertical-align:top;">
+        <select style="display:block;width:100%;max-width:210px;padding:5px 6px;font-size:0.82rem;" onchange="onRealisasiStatusChange(${idx}, this.value)">
+          ${statusOptionsHtml}
+        </select>
+        ${subCutiHtml}
+        ${revisiBadgeHtml}
+      </td>
         <td>
           <input type="text" inputmode="numeric" maxlength="5" placeholder="__:__"
             value="${isNonLembur ? "00:00" : (r.Jam_Mulai_Realisasi === "00:00" ? "" : r.Jam_Mulai_Realisasi)}"
@@ -1800,6 +2305,7 @@ document.getElementById("form-realisasi")?.addEventListener("submit", async (e) 
   if (!plan) return;
 
   const isOlah = isOlahShiftNphDept(plan.Department);
+  const hasBdDept = isBreakdownDept(plan.Department);
   const mOlah = document.getElementById("rea-mulai-olah").value;
   const sOlah = document.getElementById("rea-selesai-olah").value;
   const mShift = document.getElementById("rea-mulai-shift").value;
@@ -1808,6 +2314,11 @@ document.getElementById("form-realisasi")?.addEventListener("submit", async (e) 
   const isAdaNph = isOlah && stNph === "Ada NPH";
   const mNph = document.getElementById("rea-mulai-nph").value;
   const sNph = document.getElementById("rea-selesai-nph").value;
+
+  const stBreakdown = hasBdDept ? (document.getElementById("rea-status-breakdown")?.value || "Tidak Ada Break Down") : "Tidak Ada Break Down";
+  const isAdaBreakdown = hasBdDept && stBreakdown === "Ada Break Down";
+  const mBreakdown = document.getElementById("rea-mulai-breakdown")?.value || "";
+  const sBreakdown = document.getElementById("rea-selesai-breakdown")?.value || "";
 
   if (isOlah) {
     if (!isValidTimeHHMM(mOlah) || !isValidTimeHHMM(sOlah)) {
@@ -1820,6 +2331,13 @@ document.getElementById("form-realisasi")?.addEventListener("submit", async (e) 
     }
     if (isAdaNph && (!isValidTimeHHMM(mNph) || !isValidTimeHHMM(sNph))) {
       alert("Jam Mulai NPH & Jam Selesai NPH wajib diisi valid karena Status NPH = Ada NPH!");
+      return;
+    }
+  }
+
+  if (hasBdDept && isAdaBreakdown) {
+    if (!isValidTimeHHMM(mBreakdown) || !isValidTimeHHMM(sBreakdown)) {
+      alert("Jam Mulai Break Down & Jam Selesai Break Down wajib diisi valid karena Status Jam Break Down = Ada Break Down!");
       return;
     }
   }
@@ -1850,6 +2368,10 @@ document.getElementById("form-realisasi")?.addEventListener("submit", async (e) 
     Jam_Mulai_NPH: isAdaNph ? mNph : "-",
     Jam_Selesai_NPH: isAdaNph ? sNph : "-",
     Total_Jam_NPH: isAdaNph ? document.getElementById("rea-total-nph").value : "00:00",
+    Status_Breakdown: stBreakdown,
+    Jam_Mulai_Breakdown: isAdaBreakdown ? mBreakdown : "-",
+    Jam_Selesai_Breakdown: isAdaBreakdown ? sBreakdown : "-",
+    Total_Jam_Breakdown: isAdaBreakdown ? (document.getElementById("rea-total-breakdown")?.value || calcDurationHHMM(mBreakdown, sBreakdown)) : "00:00",
     Created_By: currentUser.User_ID,
     Created_By_Name: `${currentUser.Nama_Lengkap} (${currentUser.User_ID})`,
     Created_At: new Date().toISOString(),
@@ -1865,6 +2387,121 @@ document.getElementById("form-realisasi")?.addEventListener("submit", async (e) 
 // =========================================================================
 // 9. MODAL DETAIL: APPROVE & REJECT PER BARIS, APPROVE 00:00 & SINKRON REVISI
 // =========================================================================
+window.autoFormatJamInput = function (el) {
+  let digits = String(el.value || "").replace(/\D/g, "").slice(0, 4);
+  if (digits.length >= 3) {
+    el.value = digits.slice(0, 2) + ":" + digits.slice(2);
+  } else {
+    el.value = digits;
+  }
+};
+
+window.finalizeJamInput = function (el) {
+  let digits = String(el.value || "").replace(/\D/g, "");
+  if (!digits) {
+    el.value = "00:00";
+    return;
+  }
+  digits = digits.padEnd(4, "0").slice(0, 4);
+  let hh = Math.min(23, parseInt(digits.slice(0, 2), 10) || 0);
+  let mm = Math.min(59, parseInt(digits.slice(2, 4), 10) || 0);
+  el.value = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+};
+window.toggleRevisiJamOperasional = function (isChecked) {
+  const box = document.getElementById("box-revisi-jam-ops");
+  if (!box) return;
+  if (isChecked) {
+    box.classList.remove("hidden");
+  } else {
+    box.classList.add("hidden");
+  }
+};
+
+window.saveRevisiJamOperasional = async function (type, docId) {
+  const isPlan = type === "RENCANA";
+  const list = isPlan ? allRencana : allRealisasi;
+  const item = list.find(x => (isPlan ? x.ID_Rencana : x.ID_Realisasi) === docId);
+  if (!item) return;
+
+  const normalizeHHMM = (val) => {
+    const clean = String(val || "").replace(/[^0-9:]/g, "").trim();
+    if (/^\d{4}$/.test(clean)) return `${clean.slice(0, 2)}:${clean.slice(2, 4)}`;
+    if (/^\d{1,2}:\d{2}$/.test(clean)) return clean.padStart(5, "0");
+    return "00:00";
+  };
+
+  const calcDur = (startStr, endStr) => {
+    if (typeof calculateDurationHHMM === "function") return calculateDurationHHMM(startStr, endStr);
+    const [sh, sm] = startStr.split(":").map(Number);
+    const [eh, em] = endStr.split(":").map(Number);
+    if (isNaN(sh) || isNaN(sm) || isNaN(eh) || isNaN(em)) return "00:00";
+    let diff = (eh * 60 + em) - (sh * 60 + sm);
+    if (diff < 0) diff += 24 * 60;
+    return `${String(Math.floor(diff / 60)).padStart(2, "0")}:${String(diff % 60).padStart(2, "0")}`;
+  };
+
+  const olahMulai = normalizeHHMM(document.getElementById("rev-olah-mulai")?.value);
+  const olahSelesai = normalizeHHMM(document.getElementById("rev-olah-selesai")?.value);
+  const totalOlah = calcDur(olahMulai, olahSelesai);
+
+  const shiftMulai = normalizeHHMM(document.getElementById("rev-shift-mulai")?.value);
+  const shiftSelesai = normalizeHHMM(document.getElementById("rev-shift-selesai")?.value);
+  const totalShift = calcDur(shiftMulai, shiftSelesai);
+
+  const statusNph = document.getElementById("rev-status-nph")?.value || "Tidak Ada NPH";
+  const nphMulai = statusNph === "Ada NPH" ? normalizeHHMM(document.getElementById("rev-nph-mulai")?.value) : "00:00";
+  const nphSelesai = statusNph === "Ada NPH" ? normalizeHHMM(document.getElementById("rev-nph-selesai")?.value) : "00:00";
+  const totalNph = statusNph === "Ada NPH" ? calcDur(nphMulai, nphSelesai) : "00:00";
+
+  const hasBreakDownDept = ["PROSES 1", "PROSES 2", "KCP", "BENGKEL"].includes(String(item.Department || "").toUpperCase());
+  const statusBd = hasBreakDownDept ? (document.getElementById("rev-status-bd")?.value || "Tidak Ada Break Down") : (item.Status_Breakdown || "Tidak Ada Break Down");
+  const bdMulai = (hasBreakDownDept && statusBd === "Ada Break Down") ? normalizeHHMM(document.getElementById("rev-bd-mulai")?.value) : "00:00";
+  const bdSelesai = (hasBreakDownDept && statusBd === "Ada Break Down") ? normalizeHHMM(document.getElementById("rev-bd-selesai")?.value) : "00:00";
+  const totalBd = (hasBreakDownDept && statusBd === "Ada Break Down") ? calcDur(bdMulai, bdSelesai) : "00:00";
+
+  const payload = {
+    Jam_Olah_Mulai: olahMulai,
+    Jam_Olah_Selesai: olahSelesai,
+    Total_Jam_Olah: totalOlah,
+    Jam_Shift_Mulai: shiftMulai,
+    Jam_Shift_Selesai: shiftSelesai,
+    Total_Jam_Shift: totalShift,
+    Status_NPH: statusNph,
+    Jam_Mulai_NPH: nphMulai,
+    Jam_Selesai_NPH: nphSelesai,
+    Total_Jam_NPH: totalNph,
+    Status_Breakdown: statusBd,
+    Jam_Mulai_Breakdown: bdMulai,
+    Jam_Selesai_Breakdown: bdSelesai,
+    Total_Jam_Breakdown: totalBd,
+    Updated_At: new Date().toISOString()
+  };
+
+  try {
+    const dbPath = isPlan ? `Rencana_Lembur/${docId}` : `Realisasi_Lembur/${docId}`;
+    await update(ref(db, dbPath), payload);
+
+    if (isPlan) {
+      const linkedRea = allRealisasi.find(r => r.ID_Rencana === docId);
+      if (linkedRea) {
+        await update(ref(db, `Realisasi_Lembur/${linkedRea.ID_Realisasi}`), payload);
+      }
+    }
+
+    const targetPlanId = isPlan ? docId : (item.ID_Rencana || docId);
+    const matchingApproved = allApproved.filter(a => a.ID_Rencana === targetPlanId || a.ID_Realisasi === docId);
+    for (const appRow of matchingApproved) {
+      await update(ref(db, `Approved_SPPL/${appRow.ID_Approved}`), payload);
+    }
+
+    Object.assign(item, payload);
+    alert(`Jam Operasional berhasil diperbarui oleh ${currentUser?.Nama_Lengkap || currentUser?.User_ID}!`);
+    window.openDetailModal(type, docId);
+  } catch (err) {
+    console.error("Gagal menyimpan revisi jam operasional:", err);
+    alert("Gagal menyimpan revisi jam operasional: " + err.message);
+  }
+};
 window.openDetailModal = function (type, docId) {
   const isPlan = type === "RENCANA";
   const item = isPlan
@@ -1963,16 +2600,100 @@ window.openDetailModal = function (type, docId) {
     }).join("");
 
     let olahSummaryHtml = "";
-    if (!isPlan && isOlahShiftNphDept(item.Department)) {
-      olahSummaryHtml = `
-        <div class="panel-box" style="background:#f1f5f9;padding:10px;margin-bottom:12px;">
-          <strong>Data Operasional (${item.Department}):</strong>
-          Olah: ${item.Jam_Mulai_Olah} - ${item.Jam_Selesai_Olah} (<strong>${item.Jam_Operasional}</strong>) |
-          Shift: ${item.Jam_Mulai_Shift} - ${item.Jam_Selesai_Shift} |
-          NPH: <strong>${item.Status_NPH}</strong> (${item.Jam_Mulai_NPH} - ${item.Jam_Selesai_NPH} | Total: <strong>${item.Total_Jam_NPH}</strong>)
+    if (!isPlan && (isOlahShiftNphDept(item.Department) || isBreakdownDept(item.Department))) {
+      const partsOp = [];
+      if (isOlahShiftNphDept(item.Department)) {
+        partsOp.push(`Olah: ${item.Jam_Mulai_Olah} - ${item.Jam_Selesai_Olah} (<strong>${item.Jam_Operasional}</strong>)`);
+        partsOp.push(`Shift: ${item.Jam_Mulai_Shift} - ${item.Jam_Selesai_Shift}`);
+        partsOp.push(`NPH: <strong>${item.Status_NPH}</strong> (${item.Jam_Mulai_NPH} - ${item.Jam_Selesai_NPH} | Total: <strong>${item.Total_Jam_NPH}</strong>)`);
+      }
+      if (isBreakdownDept(item.Department)) {
+        const stBdDisp = item.Status_Breakdown || "Tidak Ada Break Down";
+        const bdJamDisp = stBdDisp === "Ada Break Down" ? `${item.Jam_Mulai_Breakdown || "00:00"} - ${item.Jam_Selesai_Breakdown || "00:00"} | Total: <strong>${item.Total_Jam_Breakdown || "00:00"}</strong>` : "00:00";
+        partsOp.push(`Break Down: <strong>${stBdDisp}</strong> (${bdJamDisp})`);
+      }
+      const userRoleUpper = String(currentUser?.Role || "").toUpperCase();
+    const canReviseOps = ["ASISTEN", "KTU", "MM", "ASKEP", "ADMIN"].includes(userRoleUpper);
+    const hasBreakDownDept = ["PROSES 1", "PROSES 2", "KCP", "BENGKEL"].includes(String(item.Department || "").toUpperCase());
+
+    const revisiOpsCheckboxHtml = canReviseOps ? `
+      <label style="display:inline-flex;align-items:center;gap:6px;background:#fef3c7;border:1px solid #f59e0b;padding:4px 10px;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600;color:#92400e;">
+        <input type="checkbox" id="chk-revisi-jam-ops" onchange="toggleRevisiJamOperasional(this.checked)" />
+        ✏️ Revisi Jam Operasional
+      </label>
+    ` : "";
+
+    const revisiOpsFormHtml = canReviseOps ? `
+      <div id="box-revisi-jam-ops" class="hidden" style="margin-top:10px;padding-top:10px;border-top:1px dashed #cbd5e1;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;font-size:12px;">
+          <div style="background:#fff;padding:8px;border:1px solid #cbd5e1;border-radius:6px;">
+            <strong style="display:block;margin-bottom:4px;color:#0f172a;">1. Jam Olah</strong>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <input type="text" id="rev-olah-mulai" value="${escapeHtml(item.Jam_Olah_Mulai || "00:00")}" oninput="autoFormatJamInput(this)" onblur="finalizeJamInput(this)" placeholder="00:00" maxlength="5" style="width:65px;padding:4px;text-align:center;" />
+              <span>s/d</span>
+              <input type="text" id="rev-olah-selesai" value="${escapeHtml(item.Jam_Olah_Selesai || "00:00")}" oninput="autoFormatJamInput(this)" onblur="finalizeJamInput(this)" placeholder="00:00" maxlength="5" style="width:65px;padding:4px;text-align:center;" />
+            </div>
+          </div>
+
+          <div style="background:#fff;padding:8px;border:1px solid #cbd5e1;border-radius:6px;">
+            <strong style="display:block;margin-bottom:4px;color:#0f172a;">2. Jam Shift</strong>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <input type="text" id="rev-shift-mulai" value="${escapeHtml(item.Jam_Shift_Mulai || "00:00")}" oninput="autoFormatJamInput(this)" onblur="finalizeJamInput(this)" placeholder="00:00" maxlength="5" style="width:65px;padding:4px;text-align:center;" />
+              <span>s/d</span>
+              <input type="text" id="rev-shift-selesai" value="${escapeHtml(item.Jam_Shift_Selesai || "00:00")}" oninput="autoFormatJamInput(this)" onblur="finalizeJamInput(this)" placeholder="00:00" maxlength="5" style="width:65px;padding:4px;text-align:center;" />
+            </div>
+          </div>
+
+          <div style="background:#fff;padding:8px;border:1px solid #cbd5e1;border-radius:6px;">
+            <strong style="display:block;margin-bottom:4px;color:#0f172a;">3. Status & Jam NPH</strong>
+            <select id="rev-status-nph" onchange="const dis=this.value!=='Ada NPH';document.getElementById('rev-nph-mulai').disabled=dis;document.getElementById('rev-nph-selesai').disabled=dis;if(dis){document.getElementById('rev-nph-mulai').value='-';document.getElementById('rev-nph-selesai').value='-';}else{document.getElementById('rev-nph-mulai').value='00:00';document.getElementById('rev-nph-selesai').value='00:00';}" style="width:100%;padding:4px;margin-bottom:5px;">
+              <option value="Tidak Ada NPH" ${(item.Status_NPH || "Tidak Ada NPH") === "Tidak Ada NPH" ? "selected" : ""}>Tidak Ada NPH</option>
+              <option value="Ada NPH" ${item.Status_NPH === "Ada NPH" ? "selected" : ""}>Ada NPH</option>
+            </select>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <input type="text" id="rev-nph-mulai" value="${escapeHtml(item.Status_NPH === "Ada NPH" ? (item.Jam_Mulai_NPH || "00:00") : "-")}" ${item.Status_NPH === "Ada NPH" ? "" : "disabled"} oninput="autoFormatJamInput(this)" onblur="finalizeJamInput(this)" placeholder="00:00" maxlength="5" style="width:65px;padding:4px;text-align:center;" />
+              <span>s/d</span>
+              <input type="text" id="rev-nph-selesai" value="${escapeHtml(item.Status_NPH === "Ada NPH" ? (item.Jam_Selesai_NPH || "00:00") : "-")}" ${item.Status_NPH === "Ada NPH" ? "" : "disabled"} oninput="autoFormatJamInput(this)" onblur="finalizeJamInput(this)" placeholder="00:00" maxlength="5" style="width:65px;padding:4px;text-align:center;" />
+            </div>
+          </div>
+
+          ${hasBreakDownDept ? `
+          <div style="background:#fff;padding:8px;border:1px solid #cbd5e1;border-radius:6px;">
+            <strong style="display:block;margin-bottom:4px;color:#0f172a;">4. Status & Jam Break Down</strong>
+            <select id="rev-status-bd" onchange="const dis=this.value!=='Ada Break Down';document.getElementById('rev-bd-mulai').disabled=dis;document.getElementById('rev-bd-selesai').disabled=dis;if(dis){document.getElementById('rev-bd-mulai').value='-';document.getElementById('rev-bd-selesai').value='-';}else{document.getElementById('rev-bd-mulai').value='00:00';document.getElementById('rev-bd-selesai').value='00:00';}" style="width:100%;padding:4px;margin-bottom:5px;">
+              <option value="Tidak Ada Break Down" ${(item.Status_Breakdown || "Tidak Ada Break Down") === "Tidak Ada Break Down" ? "selected" : ""}>Tidak Ada Break Down</option>
+              <option value="Ada Break Down" ${item.Status_Breakdown === "Ada Break Down" ? "selected" : ""}>Ada Break Down</option>
+            </select>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <input type="text" id="rev-bd-mulai" value="${escapeHtml(item.Status_Breakdown === "Ada Break Down" ? (item.Jam_Mulai_Breakdown || "00:00") : "-")}" ${item.Status_Breakdown === "Ada Break Down" ? "" : "disabled"} oninput="autoFormatJamInput(this)" onblur="finalizeJamInput(this)" placeholder="00:00" maxlength="5" style="width:65px;padding:4px;text-align:center;" />
+              <span>s/d</span>
+              <input type="text" id="rev-bd-selesai" value="${escapeHtml(item.Status_Breakdown === "Ada Break Down" ? (item.Jam_Selesai_Breakdown || "00:00") : "-")}" ${item.Status_Breakdown === "Ada Break Down" ? "" : "disabled"} oninput="autoFormatJamInput(this)" onblur="finalizeJamInput(this)" placeholder="00:00" maxlength="5" style="width:65px;padding:4px;text-align:center;" />
+            </div>
+          </div>
+          ` : ""}
         </div>
-      `;
-    }
+
+        <div style="margin-top:10px;display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn btn-sm btn-primary" onclick="saveRevisiJamOperasional('${type}', '${docId}')">
+            💾 Simpan Perubahan Jam Operasional
+          </button>
+        </div>
+      </div>
+    ` : "";
+
+    olahSummaryHtml = `
+      <div class="panel-box" style="background:#f1f5f9;padding:10px;margin-bottom:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;">
+          <div>
+            <strong>Data Operasional (${item.Department}):</strong>
+            ${partsOp.join(" | ")}
+          </div>
+          ${revisiOpsCheckboxHtml}
+        </div>
+        ${revisiOpsFormHtml}
+      </div>
+    `;
+  }
 
     const zeroQuickActionHtml = zeroTotalRows.length > 0 ? `
       <label style="display:inline-flex;align-items:center;gap:6px;background:#e0f2fe;border:1px solid #7dd3fc;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:600;color:#0369a1;cursor:pointer;">
@@ -2275,15 +2996,35 @@ window.processApproval = async function (type, docId, nextStatus, stage) {
           Jam_Mulai_NPH: rea.Jam_Mulai_NPH || "-",
           Jam_Selesai_NPH: rea.Jam_Selesai_NPH || "-",
           Total_Jam_NPH: rea.Total_Jam_NPH || "00:00",
+          Status_Breakdown: rea.Status_Breakdown || "Tidak Ada Break Down",
+          Jam_Mulai_Breakdown: rea.Jam_Mulai_Breakdown || "-",
+          Jam_Selesai_Breakdown: rea.Jam_Selesai_Breakdown || "-",
+          Total_Jam_Breakdown: rea.Total_Jam_Breakdown || "00:00",
           Approved_MM_At: compactStamp
         };
         approvedUpdates[`Approved_SPPL/${sanitizeKey(idApp)}`] = rowData;
         approvedRows.push(rowData);
 
         const stKerja = String(d.Status_Kerja || "").toUpperCase();
-        if (stKerja === "S" || stKerja === "ITD" || stKerja === "CT") {
+        if (["S", "ITD", "CT", "P1", "M"].includes(stKerja)) {
           const idSakitDoc = `MED-${rea.Mill_Code}-${rea.Tanggal_Lembur.replaceAll("-", "")}-${sanitizeKey(d.EmployeeNo)}-${stKerja}`;
-          const subCutiLabel = stKerja === "CT" && d.Sub_Cuti ? ` (${d.Sub_Cuti})` : "";
+          const spInfoFinal = stKerja === "M" ? getEmployeeSpAndLockStatus(d.EmployeeNo, rea.Tanggal_Lembur) : null;
+          const spLevelFinal = stKerja === "M" ? (d.SP_Level || spInfoFinal?.nextSpLabelOnRef || "SP 1") : "";
+
+          let cleanSubCuti = "";
+          if (stKerja === "CT") {
+            cleanSubCuti = String(d.Sub_Cuti || "Cuti Tahunan").trim();
+          } else if (stKerja === "M") {
+            cleanSubCuti = spLevelFinal;
+          }
+
+          let cleanKeterangan = String(d.Detail_Realisasi_Pekerjaan || d.Detail_Rencana_Pekerjaan || "").trim();
+          // Bersihkan duplikasi "(Cuti Tahunan)" atau prefix "Batal lembur - " agar rapi
+          cleanKeterangan = cleanKeterangan.replace(/^Batal lembur\s*-\s*/i, "").trim();
+          if (!cleanKeterangan || stKerja !== "CT" || cleanSubCuti !== "Cuti Khusus") {
+            cleanKeterangan = getDefaultDescByStatus(stKerja, cleanSubCuti || "Cuti Tahunan", spLevelFinal);
+          }
+
           approvedUpdates[`Dokumen_Sakit_ITD/${idSakitDoc}`] = {
             ID_Dokumen: idSakitDoc,
             ID_Rencana: rea.ID_Rencana,
@@ -2295,8 +3036,9 @@ window.processApproval = async function (type, docId, nextStatus, stage) {
             Nama_Karyawan: d.Nama_Karyawan,
             Position: d.Position || "-",
             Status_Kerja: stKerja,
-            Sub_Cuti: d.Sub_Cuti || "",
-            Keterangan: `${d.Detail_Realisasi_Pekerjaan || d.Detail_Rencana_Pekerjaan || getDefaultDescByStatus(stKerja)}${subCutiLabel}`,
+            Sub_Cuti: cleanSubCuti,
+            SP_Level: spLevelFinal,
+            Keterangan: cleanKeterangan,
             Attachment_Data: "",
             Attachment_Name: "",
             Personalia_Note: "",
@@ -2374,8 +3116,8 @@ function buildHrmsTxtLine(r, mode, code3) {
   ).toUpperCase();
   const statusText = `${r.Status_Lembur || ""} ${r.Status_Karyawan || ""} ${r.Status || ""} ${detailText}`.toUpperCase();
 
-  // Status tidak bekerja (CT, ITD, S, P1) -> 12 spasi blank
-  const isNonWork = /\b(CT|ITD|S|P1)\b/.test(statusText);
+  // Status tidak bekerja (CT, ITD, S, P1, M) -> 12 spasi blank
+  const isNonWork = /\b(CT|ITD|S|P1|M)\b/.test(statusText);
   // Status HK atau jam 00:00 -> 12 digit '0' (000000000000)
   const isHK = /\bHK\b/.test(statusText);
 
@@ -2477,7 +3219,7 @@ window.renderApprovedTable = function () {
   if (!tbody) return;
 
   if (rows.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="18" style="text-align:center;color:#64748b;padding:20px;">Belum ada data Approved SPPL pada filter ini.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="20" style="text-align:center;color:#64748b;padding:20px;">Belum ada data Approved SPPL pada filter ini.</td></tr>`;
     return;
   }
 
@@ -2500,7 +3242,9 @@ window.renderApprovedTable = function () {
       <td>${r.Jam_Mulai_Olah} - ${r.Jam_Selesai_Olah} (<strong>${r.Jam_Operasional}</strong>)</td>
       <td>${r.Jam_Mulai_Shift} - ${r.Jam_Selesai_Shift}</td>
       <td>${r.Status_NPH} (${r.Jam_Mulai_NPH} - ${r.Jam_Selesai_NPH} | <strong>${r.Total_Jam_NPH}</strong>)</td>
+      <td>${r.Status_Breakdown || "Tidak Ada Break Down"} (${r.Jam_Mulai_Breakdown || "-"} - ${r.Jam_Selesai_Breakdown || "-"} | <strong>${r.Total_Jam_Breakdown || "00:00"}</strong>)</td>
       <td><small>${r.Approved_MM_At}</small></td>
+      <td>${r.Unlock_Reason ? `<span style="color:#92400e;font-weight:600;">${escapeHtml(r.Unlock_Reason)}</span><br><small style="color:#64748b;">oleh ${escapeHtml(r.Unlocked_By || "Payroll")}</small>` : "-"}</td>
     </tr>
   `).join("");
 };
@@ -2536,6 +3280,7 @@ document.getElementById("btn-export-excel")?.addEventListener("click", () => {
     "Jam_Mulai_Olah", "Jam_Selesai_Olah", "Jam_Operasional",
     "Jam_Mulai_Shift", "Jam_Selesai_Shift",
     "Status_NPH", "Jam_Mulai_NPH", "Jam_Selesai_NPH", "Total_Jam_NPH",
+    "Status_Breakdown", "Jam_Mulai_Breakdown", "Jam_Selesai_Breakdown", "Total_Jam_Breakdown",
     "Approved_MM_At"
   ];
 
@@ -2578,6 +3323,10 @@ document.getElementById("btn-export-excel")?.addEventListener("click", () => {
       Jam_Mulai_NPH: r.Jam_Mulai_NPH,
       Jam_Selesai_NPH: r.Jam_Selesai_NPH,
       Total_Jam_NPH: r.Total_Jam_NPH,
+      Status_Breakdown: r.Status_Breakdown || "Tidak Ada Break Down",
+      Jam_Mulai_Breakdown: r.Jam_Mulai_Breakdown || "-",
+      Jam_Selesai_Breakdown: r.Jam_Selesai_Breakdown || "-",
+      Total_Jam_Breakdown: r.Total_Jam_Breakdown || "00:00",
       Approved_MM_At: r.Approved_MM_At
     };
   });
@@ -2659,6 +3408,7 @@ document.getElementById("btn-export-pdf")?.addEventListener("click", () => {
   const firstRow = rows[0];
 
   const isOlahDept = isOlahShiftNphDept(deptFilter);
+  const hasBreakdownDept = isBreakdownDept(deptFilter);
   const jamMulaiOlah = isOlahDept ? (primaryRea.Jam_Mulai_Olah || firstRow.Jam_Mulai_Olah || "00:00") : "-";
   const jamSelesaiOlah = isOlahDept ? (primaryRea.Jam_Selesai_Olah || firstRow.Jam_Selesai_Olah || "00:00") : "-";
   const statusNphRaw = isOlahDept ? (primaryRea.Status_NPH || firstRow.Status_NPH || "Tidak Ada NPH") : "Tidak";
@@ -2667,6 +3417,11 @@ document.getElementById("btn-export-pdf")?.addEventListener("click", () => {
   const jamSelesaiNph = (isOlahDept && statusNphRaw === "Ada NPH") ? (primaryRea.Jam_Selesai_NPH || firstRow.Jam_Selesai_NPH || "00:00") : "00:00";
   const jamMulaiShift = isOlahDept ? (primaryRea.Jam_Mulai_Shift || firstRow.Jam_Mulai_Shift || "00:00") : "-";
   const jamSelesaiShift = isOlahDept ? (primaryRea.Jam_Selesai_Shift || firstRow.Jam_Selesai_Shift || "00:00") : "-";
+
+  const statusBreakdownRaw = hasBreakdownDept ? (primaryRea.Status_Breakdown || firstRow.Status_Breakdown || "Tidak Ada Break Down") : "Tidak";
+  const statusBreakdownShort = statusBreakdownRaw === "Ada Break Down" ? "Ada" : "Tidak";
+  const jamMulaiBreakdown = (hasBreakdownDept && statusBreakdownRaw === "Ada Break Down") ? (primaryRea.Jam_Mulai_Breakdown || firstRow.Jam_Mulai_Breakdown || "00:00") : "00:00";
+  const jamSelesaiBreakdown = (hasBreakdownDept && statusBreakdownRaw === "Ada Break Down") ? (primaryRea.Jam_Selesai_Breakdown || firstRow.Jam_Selesai_Breakdown || "00:00") : "00:00";
 const escapeHTML = (str) => String(str || "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -2730,11 +3485,11 @@ const escapeHTML = (str) => String(str || "")
 
     const planStampDibuat = buildDigitalStamp(planDibuatRaw, primaryPlan.Created_At, "s-left");
     const planStampDiperiksa = buildDigitalStamp(planDiperiksaRaw, primaryPlan.Approved_KTU_At || primaryPlan.Approved_Asisten_At, "");
-    const planStampDisetujui = buildDigitalStamp(planDisetujuiRaw, primaryPlan.Approved_MM_At, "s-right");
+    const planStampDisetujui = buildDigitalStamp(planDisetujuiRaw, primaryPlan.Approved_MM_At_Time || primaryPlan.Approved_MM_At, "s-right");
 
     const reaStampDibuat = buildDigitalStamp(reaDibuatRaw, primaryRea.Created_At, "s-left");
     const reaStampDiperiksa = buildDigitalStamp(reaDiperiksaRaw, primaryRea.Approved_KTU_At || primaryRea.Approved_Asisten_At, "");
-    const reaStampDisetujui = buildDigitalStamp(reaDisetujuiRaw, primaryRea.Approved_MM_At, "s-right");
+    const reaStampDisetujui = buildDigitalStamp(reaDisetujuiRaw, primaryRea.Approved_MM_At_Time || primaryRea.Approved_MM_At, "s-right");
   const tableRowsHtml = rows.map((r, idx) => `
     <tr>
       <td class="c-center">${idx + 1}</td>
@@ -2744,7 +3499,7 @@ const escapeHTML = (str) => String(str || "")
       <td class="c-center">${escapeHtml(r.Jam_Mulai_Rencana || "00:00")}</td>
       <td class="c-center">${escapeHtml(r.Jam_Selesai_Rencana || "00:00")}</td>
       <td class="c-center">${escapeHtml(r.Total_Jam_Rencana || "00:00")}</td>
-      <td class="c-left">${escapeHtml(r.Detail_Realisasi_Pekerjaan || "-")}</td>
+      <td class="c-left">${escapeHtml(buildDetailRealisasiExcel(r))}</td>
       <td class="c-center">${escapeHtml(r.Jam_Mulai_Realisasi || "00:00")}</td>
       <td class="c-center">${escapeHtml(r.Jam_Selesai_Realisasi || "00:00")}</td>
       <td class="c-center">${escapeHtml(r.Total_Jam_Realisasi || "00:00")}</td>
@@ -2907,16 +3662,17 @@ const escapeHTML = (str) => String(str || "")
   <div style="width: 100%; text-align: center; font-weight: 700; font-size: 13px; margin-bottom: 10px;">
     SURAT PERINTAH PENUGASAN LEMBUR
   </div>
+    ${isOlahDept ? `
     <table class="meta-grid">
       <tr>
         <td style="width:13%;"></td>
-        <td class="meta-label" style="width:13%;">Tanggal Lembur</td>
-        <td class="meta-val" style="width:14%;">${formatDateDDMMYYYY(dateVal)}</td>
-        <td style="width:14%;"></td>
-        <td style="width:14%;"></td>
-        <td style="width:16%;"></td>
-        <td style="width:8%;"></td>
-        <td style="width:8%;"></td>
+        <td class="meta-label" style="width:12%;">Tanggal Lembur</td>
+        <td class="meta-val" style="width:11%;">${formatDateDDMMYYYY(dateVal)}</td>
+        <td style="width:12%;"></td>
+        <td style="width:15.5%;"></td>
+        <td style="width:13%;"></td>
+        <td style="width:12%;"></td>
+        <td style="width:11.5%;"></td>
       </tr>
       <tr>
         <td></td>
@@ -2943,8 +3699,8 @@ const escapeHTML = (str) => String(str || "")
         <td class="meta-label">Khusus Proses1 &gt;</td>
         <td class="meta-label">Jam NPH</td>
         <td class="meta-val">${escapeHtml(statusNphShort)}</td>
-        <td></td>
-        <td></td>
+        <td class="meta-label">Jam Break Down</td>
+        <td class="meta-val">${escapeHtml(statusBreakdownShort)}</td>
         <td></td>
         <td></td>
         <td></td>
@@ -2953,23 +3709,65 @@ const escapeHTML = (str) => String(str || "")
         <td class="meta-label">Proses2, &amp; KCP</td>
         <td class="meta-label">Jam Mulai</td>
         <td class="meta-val">${escapeHtml(jamMulaiNph)}</td>
+        <td class="meta-label">Jam Mulai</td>
+        <td class="meta-val">${escapeHtml(jamMulaiBreakdown)}</td>
+        <td></td>
         <td class="meta-label">Jam Mulai Shift</td>
         <td class="meta-val">${escapeHtml(jamMulaiShift)}</td>
-        <td></td>
-        <td></td>
-        <td></td>
       </tr>
       <tr>
         <td></td>
         <td class="meta-label">Jam Selesai</td>
         <td class="meta-val">${escapeHtml(jamSelesaiNph)}</td>
+        <td class="meta-label">Jam Selesai</td>
+        <td class="meta-val">${escapeHtml(jamSelesaiBreakdown)}</td>
+        <td></td>
         <td class="meta-label">Jam Selesai Shift</td>
         <td class="meta-val">${escapeHtml(jamSelesaiShift)}</td>
-        <td></td>
+      </tr>
+      <tr>
+        <td colspan="6"></td>
         <td class="meta-label">Department</td>
         <td class="meta-val">${escapeHtml(deptFilter)}</td>
       </tr>
     </table>
+    ` : hasBreakdownDept ? `
+    <table class="meta-grid">
+      <tr>
+        <td class="meta-label" style="width:14%;">Tanggal Lembur</td>
+        <td class="meta-val" style="width:22%;">${formatDateDDMMYYYY(dateVal)}</td>
+        <td class="meta-label" style="width:14%;">Jam Break Down</td>
+        <td class="meta-val" style="width:26%;">${escapeHtml(statusBreakdownShort)}</td>
+        <td style="width:10%;"></td>
+        <td style="width:14%;"></td>
+      </tr>
+      <tr>
+        <td></td>
+        <td></td>
+        <td class="meta-label">Jam Mulai</td>
+        <td class="meta-val">${escapeHtml(jamMulaiBreakdown)}</td>
+        <td></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td></td>
+        <td></td>
+        <td class="meta-label">Jam Selesai</td>
+        <td class="meta-val">${escapeHtml(jamSelesaiBreakdown)}</td>
+        <td class="meta-label">Department</td>
+        <td class="meta-val">${escapeHtml(deptFilter)}</td>
+      </tr>
+    </table>
+    ` : `
+    <table class="meta-grid">
+      <tr>
+        <td class="meta-label" style="width:14%;">Tanggal Lembur</td>
+        <td class="meta-val" style="width:62%;">${formatDateDDMMYYYY(dateVal)}</td>
+        <td class="meta-label" style="width:10%;">Department</td>
+        <td class="meta-val" style="width:14%;">${escapeHtml(deptFilter)}</td>
+      </tr>
+    </table>
+    `}
 
     <table class="sppl-table">
       <colgroup>
@@ -3080,6 +3878,7 @@ window.renderSakitItdDashboard = function () {
   const kpiEl = document.getElementById("sakit-itd-kpi");
   const navBadge = document.getElementById("badge-sakit-itd-nav");
   if (!tbody) return;
+  
 
   const dateVal = document.getElementById("filter-sakit-date")?.value || "";
   const jenisVal = document.getElementById("filter-sakit-jenis")?.value || "ALL";
@@ -3118,7 +3917,7 @@ window.renderSakitItdDashboard = function () {
   }
 
   if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:#64748b;padding:18px;">Belum ada data karyawan Sakit (S), ITD, atau Cuti (CT) pada filter ini.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:#64748b;padding:18px;">Belum ada data karyawan Sakit (S), ITD, Cuti (CT), atau Mangkir (M) pada filter ini.</td></tr>`;
     return;
   }
 
@@ -3127,16 +3926,54 @@ window.renderSakitItdDashboard = function () {
 
   tbody.innerHTML = filtered.map(s => {
     const hasFile = Boolean(s.Attachment_Data);
+    const st = String(s.Status_Kerja || "").toUpperCase();
+    const rawSub = String(s.Sub_Cuti || "").trim();
+
     let jenisBadgeStyle = "background:#e0e7ff;color:#3730a3;";
-    if (s.Status_Kerja === "S") jenisBadgeStyle = "background:#fce7f3;color:#9d174d;";
-    if (s.Status_Kerja === "CT") jenisBadgeStyle = "background:#fef3c7;color:#92400e;";
+    let kategoriDisplay = st;
+    let keteranganDisplay = String(s.Keterangan || "").trim();
+
+    if (st === "S") {
+      jenisBadgeStyle = "background:#fce7f3;color:#9d174d;";
+      kategoriDisplay = "S - Sakit";
+      keteranganDisplay = "S - Sakit (Wajib Surat Dokter)";
+    } else if (st === "ITD") {
+      jenisBadgeStyle = "background:#e0f2fe;color:#0369a1;";
+      kategoriDisplay = "ITD - Izin Tidak Dibayar";
+      keteranganDisplay = "ITD - Izin Tidak Dibayar";
+    } else if (st === "P1") {
+      jenisBadgeStyle = "background:#f3e8ff;color:#6b21a8;";
+      kategoriDisplay = "P1 - Izin Dibayar";
+      keteranganDisplay = "P1 - Izin Dibayar";
+    } else if (st === "CT") {
+      jenisBadgeStyle = "background:#fef3c7;color:#92400e;";
+      if (rawSub === "Cuti Khusus") {
+        kategoriDisplay = "Cuti Khusus (UU)";
+        keteranganDisplay = keteranganDisplay
+          .replace(/^Batal lembur\s*-\s*/i, "")
+          .replace(/\s*\(Cuti Tahunan\)\s*$/i, "")
+          .trim() || "Cuti Khusus (UU)";
+      } else if (rawSub && rawSub !== "Cuti Tahunan") {
+        kategoriDisplay = `Cuti Khusus (${rawSub})`;
+        keteranganDisplay = `CT - ${rawSub}`;
+      } else {
+        kategoriDisplay = "CT - Cuti Tahunan";
+        keteranganDisplay = "CT - Cuti Tahunan";
+      }
+    } else if (st === "M") {
+      jenisBadgeStyle = "background:#fee2e2;color:#991b1b;";
+      const spInfo = getEmployeeSpAndLockStatus(s.EmployeeNo, s.Tanggal_Lembur);
+      const spTag = s.SP_Level || (rawSub.startsWith("SP") ? rawSub : spInfo.nextSpLabelOnRef);
+      kategoriDisplay = `M - Mangkir (${spTag})`;
+      keteranganDisplay = `M - Mangkir (Wajib Lampiran ${spTag})`;
+    }
 
     let statusBadgeStyle = "background:#fee2e2;color:#991b1b;";
     if (s.Status_Verifikasi === "Pending Approval KTU") statusBadgeStyle = "background:#fef3c7;color:#92400e;";
     if (s.Status_Verifikasi === "Approved KTU") statusBadgeStyle = "background:#dcfce7;color:#166534;";
 
     const fileHtml = hasFile
-      ? `<a href="${s.Attachment_Data}" download="${escapeHtml(s.Attachment_Name || "Lampiran_Bukti")}" target="_blank" class="btn btn-sm btn-secondary">📄 Lihat / Unduh (${escapeHtml(s.Attachment_Name || "File")})</a>
+      ? `<button type="button" class="btn btn-sm btn-secondary" onclick="bukaModalPreviewLampiran('${s.ID_Dokumen}')">👁️ Lihat Lampiran (${escapeHtml(s.Attachment_Name || "File")})</button>
          ${s.Personalia_Note ? `<div style="font-size:0.75rem;color:#475569;margin-top:3px;">Catatan: ${escapeHtml(s.Personalia_Note)}</div>` : ""}`
       : `<span style="color:#dc2626;font-weight:600;font-size:0.8rem;">⚠️ Belum ada lampiran</span>`;
 
@@ -3151,22 +3988,102 @@ window.renderSakitItdDashboard = function () {
 
     return `
       <tr>
-        <td>${s.Tanggal_Lembur}</td>
-        <td><strong>${s.Mill_Code}</strong> — ${s.Department}</td>
-        <td><strong>${s.EmployeeNo}</strong><br>${escapeHtml(s.Nama_Karyawan)}</td>
-        <td><span class="role-pill" style="${jenisBadgeStyle}">${s.Status_Kerja}${s.Sub_Cuti ? ` (${escapeHtml(s.Sub_Cuti)})` : ""}</span></td>
-        <td>${escapeHtml(s.Keterangan || "-")}</td>
-        <td>${fileHtml}</td>
-        <td>
+        <td data-label="Tanggal">${s.Tanggal_Lembur}</td>
+        <td data-label="Mill & Dept"><span><strong>${s.Mill_Code}</strong> — ${s.Department}</span></td>
+        <td data-label="NIK & Nama"><div style="text-align:right;line-height:1.35;"><strong style="word-break:normal;overflow-wrap:normal;">${s.EmployeeNo}</strong><div style="font-weight:600;color:#0f172a;margin-top:2px;">${escapeHtml(s.Nama_Karyawan)}</div></div></td>
+        <td data-label="Kategori"><span class="role-pill" style="${jenisBadgeStyle}">${escapeHtml(kategoriDisplay)}</span></td>
+        <td data-label="Keterangan">${escapeHtml(keteranganDisplay)}</td>
+        <td data-label="Lampiran Bukti">${fileHtml}</td>
+        <td data-label="Status KTU">
           <span class="role-pill" style="${statusBadgeStyle}">${s.Status_Verifikasi}</span>
-          ${s.Approved_KTU_By ? `<div style="font-size:0.73rem;color:#166534;margin-top:3px;">Oleh ${escapeHtml(s.Approved_KTU_By)} (${s.Approved_KTU_At || "-"})</div>` : ""}
+          ${s.Approved_KTU_By ? `<div style="font-size:0.72rem;color:#166534;margin-top:3px;">Oleh ${escapeHtml(s.Approved_KTU_By)} (${s.Approved_KTU_At || "-"})</div>` : ""}
         </td>
-        <td><div style="display:flex;gap:6px;flex-wrap:wrap;">${actionBtns.length ? actionBtns.join("") : "<span style='color:#94a3b8;'>—</span>"}</div></td>
+        <td data-label="Aksi"><div style="display:flex;gap:6px;flex-wrap:wrap;">${actionBtns.length ? actionBtns.join("") : "<span style='color:#94a3b8;'>—</span>"}</div></td>
       </tr>
     `;
   }).join("");
 };
+let currentPreviewBlobUrl = null;
 
+window.bukaModalPreviewLampiran = function (idDokumen) {
+    const item = allSakitItd.find(x => x.ID_Dokumen === idDokumen);
+    if (!item || !item.Attachment_Data) {
+        alert("Data lampiran tidak ditemukan.");
+        return;
+    }
+
+    const rawUrl = item.Attachment_Data;
+    const fileName = item.Attachment_Name || "Lampiran_Bukti";
+    const modal = document.getElementById("modalPreviewLampiran");
+    const titleEl = document.getElementById("previewLampiranTitle");
+    const imgEl = document.getElementById("previewImageElement");
+    const pdfEl = document.getElementById("previewPdfElement");
+    const fallbackEl = document.getElementById("previewFallback");
+    const downloadBtn = document.getElementById("btnDownloadLampiranModal");
+
+    if (currentPreviewBlobUrl) {
+        URL.revokeObjectURL(currentPreviewBlobUrl);
+        currentPreviewBlobUrl = null;
+    }
+
+    titleEl.textContent = `👁️ ${fileName}`;
+    imgEl.classList.add("hidden");
+    pdfEl.classList.add("hidden");
+    fallbackEl.classList.add("hidden");
+    imgEl.src = "";
+    pdfEl.src = "";
+
+    downloadBtn.href = rawUrl;
+    downloadBtn.setAttribute("download", fileName);
+
+    const lowerName = fileName.toLowerCase();
+    const isPdf = rawUrl.startsWith("data:application/pdf") || lowerName.endsWith(".pdf");
+    const isImage = rawUrl.startsWith("data:image/") || /\.(jpg|jpeg|png|webp|gif)$/i.test(lowerName);
+
+    if (isImage) {
+        imgEl.src = rawUrl;
+        imgEl.classList.remove("hidden");
+    } else if (isPdf) {
+        if (rawUrl.startsWith("data:application/pdf")) {
+            try {
+                const base64Part = rawUrl.split(",")[1];
+                const binaryStr = atob(base64Part);
+                const bytes = new Uint8Array(binaryStr.length);
+                for (let i = 0; i < binaryStr.length; i++) {
+                    bytes[i] = binaryStr.charCodeAt(i);
+                }
+                const blob = new Blob([bytes], { type: "application/pdf" });
+                currentPreviewBlobUrl = URL.createObjectURL(blob);
+                pdfEl.src = currentPreviewBlobUrl;
+                downloadBtn.href = currentPreviewBlobUrl;
+            } catch (e) {
+                pdfEl.src = rawUrl;
+            }
+        } else {
+            pdfEl.src = rawUrl;
+        }
+        pdfEl.classList.remove("hidden");
+    } else {
+        fallbackEl.classList.remove("hidden");
+    }
+
+    modal.classList.remove("hidden");
+};
+
+window.tutupModalPreviewLampiran = function () {
+    const modal = document.getElementById("modalPreviewLampiran");
+    const imgEl = document.getElementById("previewImageElement");
+    const pdfEl = document.getElementById("previewPdfElement");
+
+    modal.classList.add("hidden");
+    imgEl.src = "";
+    pdfEl.src = "";
+
+    if (currentPreviewBlobUrl) {
+        URL.revokeObjectURL(currentPreviewBlobUrl);
+        currentPreviewBlobUrl = null;
+    }
+};
 window.openUploadSakitModal = function (idDokumen) {
   const doc = allSakitItd.find(x => x.ID_Dokumen === idDokumen);
   if (!doc) return;
@@ -3174,11 +4091,30 @@ window.openUploadSakitModal = function (idDokumen) {
   document.getElementById("upload-sakit-file").value = "";
   document.getElementById("upload-sakit-note").value = doc.Personalia_Note || "";
 
-  const kategoriLabel = doc.Status_Kerja === "S"
-    ? "Surat Keterangan Sakit (S)"
-    : doc.Status_Kerja === "CT"
-      ? `Form Pengajuan Cuti (CT${doc.Sub_Cuti ? ` - ${escapeHtml(doc.Sub_Cuti)}` : ""})`
-      : "Surat / Form Izin Tidak Dibayar (ITD)";
+  const st = String(doc.Status_Kerja || "").toUpperCase();
+  const rawSub = String(doc.Sub_Cuti || "").trim();
+  let kategoriLabel = "Form Izin Tidak Dibayar (ITD)";
+  let filePromptLabel = "Pilih File Bukti Dokumen (Gambar JPG/PNG atau PDF) *";
+
+  if (st === "S") {
+    kategoriLabel = "S - Sakit (Wajib Surat Keterangan Dokter)";
+    filePromptLabel = "Pilih File Surat Keterangan Dokter (JPG/PNG atau PDF) *";
+  } else if (st === "CT") {
+    kategoriLabel = rawSub && rawSub !== "Cuti Tahunan"
+      ? `Cuti Khusus — ${escapeHtml(rawSub)}`
+      : "CT - Cuti Tahunan (Form Pengajuan Cuti)";
+    filePromptLabel = "Pilih File Form Pengajuan Cuti (JPG/PNG atau PDF) *";
+  } else if (st === "M") {
+    const spInfo = getEmployeeSpAndLockStatus(doc.EmployeeNo, doc.Tanggal_Lembur);
+    const spTag = doc.SP_Level || (rawSub.startsWith("SP") ? rawSub : spInfo.nextSpLabelOnRef);
+    kategoriLabel = `M - Mangkir (Wajib Lampiran ${spTag})`;
+    filePromptLabel = `Pilih File Scan Surat Peringatan ${spTag} (JPG/PNG atau PDF) *`;
+  } else if (st === "P1") {
+    kategoriLabel = "P1 - Izin Dibayar";
+  }
+
+  const lblEl = document.getElementById("upload-sakit-file-label");
+  if (lblEl) lblEl.innerText = filePromptLabel;
 
   document.getElementById("upload-sakit-info").innerHTML = `
     <strong>Karyawan:</strong> ${doc.EmployeeNo} — ${escapeHtml(doc.Nama_Karyawan)}<br>
@@ -3187,7 +4123,6 @@ window.openUploadSakitModal = function (idDokumen) {
   `;
   document.getElementById("modal-upload-sakit")?.classList.remove("hidden");
 };
-
 document.getElementById("form-upload-sakit")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const docId = document.getElementById("upload-sakit-doc-id").value;
@@ -3300,23 +4235,36 @@ document.getElementById("form-add-karyawan")?.addEventListener("submit", async (
     return;
   }
 
-  const nama = document.getElementById("emp-new-nama").value.trim();
-  const mill = document.getElementById("emp-new-mill").value.trim().toUpperCase();
-  const code = document.getElementById("emp-new-code").value.trim().toUpperCase();
+  const absen = document.getElementById("emp-new-absen")?.value.trim() || "";
+  const nama = document.getElementById("emp-new-nama")?.value.trim().toUpperCase() || "";
+  const mill = document.getElementById("emp-new-mill")?.value.trim().toUpperCase() || "";
+  const code = document.getElementById("emp-new-code")?.value.trim().toUpperCase() || "";
   const dept = resolveDepartmentFromCode(code, "");
-  const pos = document.getElementById("emp-new-pos").value.trim().toUpperCase();
-  const status = document.getElementById("emp-new-status").value;
+  const pos = document.getElementById("emp-new-pos")?.value.trim().toUpperCase() || "";
+  const status = document.getElementById("emp-new-status")?.value.trim() || "";
+
+  if (!mill || !tmk || !tglLahir || !nik || !absen || !nama || !code || !dept || !pos || !status) {
+    alert("⚠️ Semua kolom wajib diisi! Pastikan Mill, TMK, Tanggal Lahir, No. Absen, Nama Karyawan, Code, Position, dan Status sudah terisi lengkap.");
+    return;
+  }
+
+  if (masterEmployees.some(x => String(x.Absen || "").trim() === absen)) {
+    alert(`⚠️ No. Absen ${absen} sudah terdaftar di Data_Master! Gunakan No. Absen lain.`);
+    return;
+  }
 
   const newEmpData = {
     EmployeeNo: nik,
+    Absen: absen,
     Nama_Karyawan: nama,
     Mill_Code: mill,
     Department: dept,
     Position: pos,
+    Tanggal_Lahir: tglLahir,
+    TMK: tmk,
+    Tanggal_Masuk: tmk,
     Status_Karyawan: status,
     Code: code,
-    Tanggal_Masuk: tmk,
-    Tanggal_Lahir: tglLahir,
     Created_At: new Date().toISOString()
   };
 
@@ -3504,7 +4452,9 @@ document.getElementById("form-mutasi-karyawan")?.addEventListener("submit", asyn
       Department_Tujuan: deptTujuan,
       Position_Tujuan: posTujuan,
       Code_Tujuan: codeTujuan,
-      Tanggal_Masuk: empAsal.Tanggal_Masuk || "",
+      Absen: empAsal.Absen || "",
+      TMK: empAsal.TMK || empAsal.Tanggal_Masuk || "",
+      Tanggal_Masuk: empAsal.TMK || empAsal.Tanggal_Masuk || "",
       Tanggal_Lahir: empAsal.Tanggal_Lahir || "",
       Requested_By: currentUser.User_ID,
       Requested_By_Name: `${currentUser.Nama_Lengkap} (${currentUser.User_ID})`,
@@ -3529,16 +4479,19 @@ document.getElementById("form-mutasi-karyawan")?.addEventListener("submit", asyn
   );
   if (!konfirmasi) return;
 
+  const tmkAsal = empAsal.TMK || empAsal.Tanggal_Masuk || "";
   const updatedEmp = {
     EmployeeNo: nik,
+    Absen: empAsal.Absen || "",
     Nama_Karyawan: empAsal.Nama_Karyawan,
     Mill_Code: millTujuan,
     Department: deptTujuan,
     Position: posTujuan,
+    Tanggal_Lahir: empAsal.Tanggal_Lahir || "",
+    TMK: tmkAsal,
+    Tanggal_Masuk: tmkAsal,
     Status_Karyawan: "Aktif",
     Code: codeTujuan,
-    Tanggal_Masuk: empAsal.Tanggal_Masuk || "",
-    Tanggal_Lahir: empAsal.Tanggal_Lahir || "",
     Updated_At: new Date().toISOString()
   };
 
@@ -3580,27 +4533,39 @@ window.renderMasterKaryawanTable = function () {
     .sort((a, b) => String(b.Created_At || "").localeCompare(String(a.Created_At || "")));
 
   if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;color:#64748b;">Tidak ada data karyawan sesuai filter.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="12" style="text-align:center;color:#64748b;">Tidak ada data karyawan sesuai filter.</td></tr>`;
     return;
   }
 
   tbody.innerHTML = list.map(e => {
     const isAktif = e.Status_Karyawan === "Aktif";
     const nextStatus = isAktif ? "Tidak Aktif" : "Aktif";
+    const tmkVal = e.TMK || e.Tanggal_Masuk || "-";
+    const lahirVal = e.Tanggal_Lahir || "-";
+    const q = getEmployeeLeaveQuotaSummary(e);
+    const ctStyle = (!q.eligibleCt || q.ctRemaining <= 0) ? "color:#dc2626;font-weight:700;" : "color:#15803d;font-weight:700;";
+    const itdStyle = q.itdRemaining <= 0 ? "color:#dc2626;font-weight:700;" : "color:#0369a1;font-weight:700;";
+
     return `
       <tr>
         <td><strong>${e.EmployeeNo}</strong></td>
+        <td>${e.Absen || "-"}</td>
         <td>${e.Nama_Karyawan}</td>
         <td>${e.Mill_Code}</td>
-        <td><code>${e.Code || "-"}</code></td>
         <td>${e.Department}</td>
         <td>${e.Position || "-"}</td>
-        <td>${e.Tanggal_Masuk || "-"}</td>
-        <td>${e.Tanggal_Lahir || "-"}</td>
+        <td>${lahirVal}</td>
+        <td><strong>${tmkVal}</strong></td>
         <td>
           <span class="role-pill" style="${isAktif ? "background:#dcfce7;color:#166534;" : "background:#fee2e2;color:#991b1b;"}">
             ${e.Status_Karyawan}
           </span>
+        </td>
+        <td><code>${e.Code || "-"}</code></td>
+        <td style="font-size:0.78rem;white-space:nowrap;">
+          <span style="${ctStyle}">CT: ${q.ctRemaining}/${q.ctBudget}</span> |
+          <span style="${itdStyle}">ITD: ${q.itdRemaining}/${q.itdBudget}</span>
+          <div style="font-size:0.68rem;color:#64748b;">${q.periodLabel}</div>
         </td>
         <td>
           <button type="button" class="btn btn-sm ${isAktif ? "btn-danger" : "btn-success"}" onclick="toggleKaryawanStatus('${e.EmployeeNo}', '${nextStatus}')">
@@ -3696,16 +4661,19 @@ window.processMutasiApproval = async function (idMutasi, isApprove) {
   if (isApprove) {
     if (!confirm(`Setujui Mutasi ${reqData.Nama_Karyawan} (${reqData.EmployeeNo}) dari ${reqData.Mill_Asal} ke ${reqData.Mill_Tujuan} (${reqData.Department_Tujuan})?`)) return;
 
+    const tmkReq = reqData.TMK || reqData.Tanggal_Masuk || "";
     const updatedEmp = {
       EmployeeNo: reqData.EmployeeNo,
+      Absen: reqData.Absen || "",
       Nama_Karyawan: reqData.Nama_Karyawan,
       Mill_Code: reqData.Mill_Tujuan,
       Department: reqData.Department_Tujuan,
       Position: reqData.Position_Tujuan,
+      Tanggal_Lahir: reqData.Tanggal_Lahir || "",
+      TMK: tmkReq,
+      Tanggal_Masuk: tmkReq,
       Status_Karyawan: "Aktif",
       Code: reqData.Code_Tujuan,
-      Tanggal_Masuk: reqData.Tanggal_Masuk || "",
-      Tanggal_Lahir: reqData.Tanggal_Lahir || "",
       Updated_At: nowIso
     };
 
