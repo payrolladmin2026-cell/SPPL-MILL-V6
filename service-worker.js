@@ -1,5 +1,5 @@
 // === EDIT MARKER: Ubah v3 ke v4, v5, dst. setiap kali update kode ===
-const CACHE_NAME = 'sppl-mill-v7-cache-v6';
+const CACHE_NAME = 'sppl-mill-v7-cache-v18';
 
 const ASSETS_TO_CACHE = [
   './',
@@ -7,9 +7,7 @@ const ASSETS_TO_CACHE = [
   './style.css',
   './app.js',
   './firebase-config.js',
-  './manifest.json',
-  './icon-192.png',
-  './icon-512.png'
+  './manifest.json'
 ];
 
 self.addEventListener('install', (event) => {
