@@ -4362,14 +4362,7 @@ function initMutasiKaryawanForm() {
 document.getElementById("mutasi-search-nama")?.addEventListener("input", (e) => {
   const keyword = String(e.target.value || "").trim().toLowerCase();
   const nikSel = document.getElementById("mutasi-select-nik");
-  const infoInput = document.getElementById("mutasi-asal-info");
   if (!nikSel) return;
-
-  if (keyword.length < 2) {
-    nikSel.innerHTML = `<option value="">-- Ketik minimal 2 huruf nama --</option>`;
-    if (infoInput) infoInput.value = "";
-    return;
-  }
 
   const matches = masterEmployees.filter(emp =>
     String(emp.Nama_Karyawan || "").toLowerCase().includes(keyword) ||
@@ -4383,8 +4376,8 @@ document.getElementById("mutasi-search-nama")?.addEventListener("input", (e) => 
   }
 
   nikSel.innerHTML = matches.map(emp =>
-    `<option value="${emp.EmployeeNo}">${emp.Nama_Karyawan} — ${emp.EmployeeNo} (Mill ${emp.Mill_Code} | ${emp.Department})</option>`
-  ).join("");
+  `<option value="${emp.EmployeeNo}">${emp.EmployeeNo} — ${emp.Nama_Karyawan}</option>`
+).join("");
 
   nikSel.dispatchEvent(new Event("change"));
 });
