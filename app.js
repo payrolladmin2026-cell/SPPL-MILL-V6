@@ -1629,6 +1629,16 @@ window.changeRencanaSubCuti = function (idx, subVal) {
   renderRencanaModalRows();
 };
 
+// UPDATE DETAIL PEKERJAAN RENCANA
+// Agar input HTML dapat mengakses data dalam module app.js
+window.updateRencanaDetail = function (idx, value) {
+  const row = modalRencanaRows[Number(idx)];
+
+  if (!row) return;
+
+  row.Detail_Rencana_Pekerjaan = value;
+};
+
 function renderRencanaModalRows() {
   const tbody = document.getElementById("rencana-detail-tbody");
   const thJenisCuti = document.getElementById("th-rencana-jenis-cuti");
@@ -1679,6 +1689,29 @@ function renderRencanaModalRows() {
       </div>
     `;
 
+const subCutiOptionsHtml = CUTI_SUB_OPTIONS.map(c =>
+  `<option value="${c}" ${c === row.Sub_Cuti ? "selected" : ""}>${c}</option>`
+).join("");
+
+const subCutiDesktopHtml = isCuti ? `
+  <select class="rencana-subcuti-desktop"
+    style="width:100%;background:#fef3c7;border-color:#f59e0b;font-weight:600;color:#78350f;font-size:0.78rem;"
+    onchange="changeRencanaSubCuti(${idx}, this.value)">
+    ${subCutiOptionsHtml}
+  </select>
+` : "";
+
+const subCutiMobileHtml = isCuti ? `
+  <div class="rencana-subcuti-mobile-wrap">
+    <span>JENIS CUTI</span>
+    <select class="rencana-subcuti-mobile"
+      onchange="changeRencanaSubCuti(${idx}, this.value)">
+      ${subCutiOptionsHtml}
+    </select>
+  </div>
+` : "";
+
+
     const spCountdownBanner = spInfo.isOvertimeLocked
       ? `<div style="margin-top:4px;padding:4px 6px;background:#fef2f2;border:1px solid #fca5a5;border-radius:6px;font-size:0.7rem;color:#991b1b;font-weight:700;">
            🔒 Kunci Lembur ${spInfo.activeLock.spLabel}: Sisa <u>${spInfo.remainingLockDays} hari</u> (s/d ${formatDateDDMMYYYY(spInfo.activeLock.lockEndIso)})
@@ -1701,35 +1734,79 @@ function renderRencanaModalRows() {
         ? `<div style="font-size:0.7rem;color:#b91c1c;font-weight:700;margin-top:3px;">⚠️ Saldo ITD 0 hari!</div>`
         : "");
 
-    const cutiCellHtml = `
-      <td style="background:${isCuti ? "#fffbeb" : (isItd && q.itdRemaining <= 0 ? "#fef2f2" : "transparent")};">
-        ${quotaBadgeHtml}
-        ${isCuti ? `
-          <select style="width:100%;background:#fef3c7;border-color:#f59e0b;font-weight:600;color:#78350f;font-size:0.78rem;" onchange="changeRencanaSubCuti(${idx}, this.value)">
-            ${CUTI_SUB_OPTIONS.map(c => `<option value="${c}" ${c === row.Sub_Cuti ? "selected" : ""}>${c}</option>`).join("")}
-          </select>
-        ` : ""}
-        ${warnBannerHtml}
-        ${mangkirBanner}
-      </td>
-    `;
+    
+
+const cutiCellHtml = `
+  <td class="rencana-quota-desktop"
+      style="background:${isCuti ? "#fffbeb" : (isItd && q.itdRemaining <= 0 ? "#fef2f2" : "transparent")};">
+
+    ${quotaBadgeHtml}
+    ${subCutiDesktopHtml}
+    ${warnBannerHtml}
+    ${mangkirBanner}
+
+  </td>
+`;
+
+
 
     let descPlaceholder = "Wajib isi keterangan kerja...";
     if (row.Status_Kerja === "LEMBUR") descPlaceholder = "Wajib isi uraian pekerjaan lembur...";
     else if (isCuti && row.Sub_Cuti === "Cuti Khusus") descPlaceholder = "Wajib isi alasan Cuti Khusus...";
 
-    const keteranganCellHtml = isDetailEditable
-      ? `<input type="text" class="rencana-desc-input" data-idx="${idx}" style="min-width:250px;" placeholder="${descPlaceholder}" value="${safeDesc}" oninput="modalRencanaRows[${idx}].Detail_Rencana_Pekerjaan = this.value" />`
-      : `<input type="text" class="rencana-desc-input" data-idx="${idx}" style="min-width:250px;background:#f1f5f9;font-weight:600;color:#334155;" value="${safeDesc}" readonly />`;
+    
+const keteranganCellHtml = isDetailEditable
+  ? `<input
+       type="text"
+       class="rencana-desc-input"
+       data-idx="${idx}"
+       style="min-width:250px;"
+       placeholder="${descPlaceholder}"
+       value="${safeDesc}"
+       oninput="window.updateRencanaDetail(${idx}, this.value)"
+     />`
+  : `<input
+       type="text"
+       class="rencana-desc-input"
+       data-idx="${idx}"
+       style="min-width:250px;background:#f1f5f9;font-weight:600;color:#334155;"
+       value="${safeDesc}"
+       readonly
+     />`;
 
     return `
       <tr style="${isLembur ? "background:#eff6ff;" : (isCuti ? "background:#fffdf5;" : (isMangkir ? "background:#fff1f2;" : ""))}">
         <td>${idx + 1}</td>
-        <td><strong>${row.EmployeeNo}</strong></td>
+        <td class="rencana-employee-nik">
+  <strong>${row.EmployeeNo}</strong>
+  <div class="rencana-quota-mobile">
+    ${quotaBadgeHtml}
+  </div>
+</td>
         <td><strong>${row.Nama_Karyawan}</strong><br><small style="color:#64748b;">${row.Position}</small>${spCountdownBanner}</td>
-        <td>
-          <select style="width:100%;font-weight:600;" onchange="changeRencanaStatusKerja(${idx}, this.value)">${statusOpts}</select>
-        </td>
+        
+<td class="rencana-status-cell">
+
+  <div class="rencana-status-mobile-wrap ${isCuti ? "has-subcuti" : ""}">
+
+    <div class="rencana-status-field">
+      <span class="rencana-mobile-field-label">
+        STATUS KEHADIRAN
+      </span>
+
+      <select
+        style="width:100%;font-weight:600;"
+        onchange="changeRencanaStatusKerja(${idx}, this.value)">
+        ${statusOpts}
+      </select>
+    </div>
+
+    ${subCutiMobileHtml}
+
+  </div>
+
+</td>
+
         ${cutiCellHtml}
         <td>
           <input type="text" inputmode="numeric" maxlength="5" placeholder="__:__"
@@ -3104,9 +3181,50 @@ function downloadPlainTextFile(filename, textContent) {
 }
 
 // Helper format 1 baris TXT HRMS (Fixed-width 39 karakter: 1 + 16 + 8 + 12 + 3)
+
+// ================================================
+// AMBIL KODE ABSEN BERDASARKAN NIK DARI DATA_MASTER
+// ================================================
+function getHrmsAbsenCode(r) {
+  const nik = String(r.EmployeeNo || "").trim().toUpperCase();
+
+  const emp = masterEmployees.find(e =>
+    String(e.EmployeeNo || "").trim().toUpperCase() === nik
+  );
+
+  return String(r.Absen || emp?.Absen || "").trim();
+}
+
+// ================================================
+// VALIDASI KODE ABSEN SEBELUM EXPORT TXT
+// ================================================
+function validateHrmsAbsenForExport(rows) {
+  const invalidRows = rows.filter(r => {
+    const absen = getHrmsAbsenCode(r);
+    return !absen || absen.length > 16;
+  });
+
+  if (invalidRows.length > 0) {
+    const names = invalidRows.slice(0, 5)
+      .map(r => `${r.Nama_Karyawan} (${r.EmployeeNo})`)
+      .join("\n");
+
+    alert(
+      "EXPORT TXT DIBATALKAN!\n\n" +
+      "Kode Absen belum tersedia atau melebihi 16 karakter:\n\n" +
+      names +
+      "\n\nSilakan periksa kolom Absen pada Data_Master."
+    );
+
+    return false;
+  }
+
+  return true;
+}
+
 function buildHrmsTxtLine(r, mode, code3) {
   const prefix = mode === "RENCANA" ? "8" : "9";
-  const empNo = String(r.EmployeeNo || "").trim().padEnd(16, " ");
+  const absen = getHrmsAbsenCode(r).padEnd(8, " ");
   const tgl = formatDateDDMMYYYYNoSlash(r.Tanggal_Lembur);
 
   const detailText = String(
@@ -3137,7 +3255,7 @@ function buildHrmsTxtLine(r, mode, code3) {
     blokJam = `${jamMulai}${jamSelesai}${totalJam}`;
   }
 
-  return `${prefix}${empNo}${tgl}${blokJam}${code3}`;
+  return `${prefix}${absen}${tgl}${blokJam}${code3}`;
 }
 
 // Export txt Rencana (Awalan 8)
@@ -3152,7 +3270,7 @@ document.getElementById("btn-export-txt-rencana")?.addEventListener("click", () 
     alert("Tidak ada data Approved SPPL pada filter ini untuk diunduh ke TXT Rencana!");
     return;
   }
-
+  if (!validateHrmsAbsenForExport(rows)) return;
   const code3 = getBackupCode3Digit();
   const dateVal = document.getElementById("filter-approved-date")?.value || "ALL";
   const millFilter = document.getElementById("filter-approved-mill")?.value || "ALL";
@@ -3173,7 +3291,7 @@ document.getElementById("btn-export-txt-realisasi")?.addEventListener("click", (
     alert("Tidak ada data Approved SPPL pada filter ini untuk diunduh ke TXT Realisasi!");
     return;
   }
-
+  if (!validateHrmsAbsenForExport(rows)) return;
   const code3 = getBackupCode3Digit();
   const dateVal = document.getElementById("filter-approved-date")?.value || "ALL";
   const millFilter = document.getElementById("filter-approved-mill")?.value || "ALL";
@@ -4362,7 +4480,14 @@ function initMutasiKaryawanForm() {
 document.getElementById("mutasi-search-nama")?.addEventListener("input", (e) => {
   const keyword = String(e.target.value || "").trim().toLowerCase();
   const nikSel = document.getElementById("mutasi-select-nik");
+  const infoInput = document.getElementById("mutasi-asal-info");
   if (!nikSel) return;
+
+  if (keyword.length < 2) {
+    nikSel.innerHTML = `<option value="">-- Ketik minimal 2 huruf nama --</option>`;
+    if (infoInput) infoInput.value = "";
+    return;
+  }
 
   const matches = masterEmployees.filter(emp =>
     String(emp.Nama_Karyawan || "").toLowerCase().includes(keyword) ||
@@ -4375,9 +4500,11 @@ document.getElementById("mutasi-search-nama")?.addEventListener("input", (e) => 
     return;
   }
 
-  nikSel.innerHTML = matches.map(emp =>
-  `<option value="${emp.EmployeeNo}">${emp.EmployeeNo} — ${emp.Nama_Karyawan}</option>`
+  
+nikSel.innerHTML = matches.map(emp =>
+  `<option value="${emp.EmployeeNo}">${emp.Nama_Karyawan} — ${emp.EmployeeNo}</option>`
 ).join("");
+
 
   nikSel.dispatchEvent(new Event("change"));
 });
@@ -4394,7 +4521,7 @@ document.getElementById("mutasi-select-nik")?.addEventListener("change", (e) => 
   }
 
   if (infoInput) {
-    infoInput.value = `Mill ${emp.Mill_Code} | ${emp.Department} | ${emp.Position} (${emp.Status_Karyawan || "Aktif"})`;
+    infoInput.value = emp.Position || "-";
   }
   populateMutasiPositionsDropdown(emp.Position || "");
   if (codeSel && emp.Code) {
