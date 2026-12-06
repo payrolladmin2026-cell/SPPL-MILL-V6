@@ -408,7 +408,7 @@
             <div class="form-row">
               <div class="form-group">
                 <label>1. Cari Nama Karyawan (Semua Mill) *</label>
-                <input type="text" id="mutasi-search-nama" placeholder="Ketik nama, misal: Sirilius atau Udin..." autocomplete="off" />
+                <input type="text" id="mutasi-search-nama" placeholder="Ketik nama, misal: Dewa atau Dewi..." autocomplete="off" />
               </div>
               <div class="form-group">
                 <label>2. Pilih NIK Karyawan (Jika Nama Ganda) *</label>
@@ -552,7 +552,60 @@
               <button type="button" class="btn btn-danger" onclick="adminPurgeAllTrialData()">🗑️ Kosongkan Semua Data Transaksi Trial</button>
             </div>
           </div>
-
+<!-- PANEL BARU: BUAT AKUN USER & HAK AKSES WILAYAH (ADMIN & PAYROLL) -->
+          <div class="panel-box" style="grid-column:1/-1; border-left: 4px solid #198754;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+              <h3 style="margin:0;">➕ Buat Akun User ID &amp; Hak Akses Wilayah</h3>
+              <span class="badge" style="background:#e9f7ef;color:#198754;padding:4px 10px;border-radius:12px;font-size:12px;">Akses Admin &amp; Payroll</span>
+            </div>
+            <p class="text-muted" style="margin-bottom:12px;">Tambahkan akun login baru beserta hak akses wilayah Mill &amp; Department. Data otomatis tersimpan ke Firebase dan Google Sheets.</p>
+            <form id="form-create-user" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(190px, 1fr));gap:12px;align-items:end;">
+              <div class="form-group" style="margin:0;">
+                <label for="new-user-id" style="font-weight:600;font-size:13px;">User ID <span style="color:#dc3545;">*</span></label>
+                <input type="text" id="new-user-id" class="form-control" placeholder="Contoh: K23_PSN / PAY03" required style="text-transform:uppercase;">
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label for="new-user-nama" style="font-weight:600;font-size:13px;">Nama Lengkap <span style="color:#dc3545;">*</span></label>
+                <input type="text" id="new-user-nama" class="form-control" placeholder="Nama lengkap user" required>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label for="new-user-pass" style="font-weight:600;font-size:13px;">Password <span style="color:#dc3545;">*</span></label>
+                <input type="text" id="new-user-pass" class="form-control" placeholder="Password awal" required>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label for="new-user-role" style="font-weight:600;font-size:13px;">Role Sistem <span style="color:#dc3545;">*</span></label>
+                <select id="new-user-role" class="form-control" required>
+                  <option value="PJ">PJ (Kerani Personalia / Mandor / Kepala Lab)</option>
+                  <option value="Askep">Askep</option>
+                  <option value="KTU">KTU</option>
+                  <option value="MM">MM (Mill Manager)</option>
+                  <option value="Payroll">Payroll</option>
+                  <option value="Admin" id="opt-role-admin">Admin</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label for="new-user-jabatan" style="font-weight:600;font-size:13px;">Jabatan Tampilan <span style="color:#dc3545;">*</span></label>
+                <input type="text" id="new-user-jabatan" class="form-control" placeholder="Contoh: Kerani Personalia" required>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label for="new-user-mill" style="font-weight:600;font-size:13px;">Wilayah Mill <span style="color:#dc3545;">*</span></label>
+                <input type="text" id="new-user-mill" list="list-wilayah-mill" class="form-control" placeholder="ALL atau K10, K13" required style="text-transform:uppercase;">
+                <datalist id="list-wilayah-mill">
+                  <option value="ALL">Semua Wilayah (ALL)</option>
+                </datalist>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label for="new-user-dept" style="font-weight:600;font-size:13px;">Department <span style="color:#dc3545;">*</span></label>
+                <input type="text" id="new-user-dept" list="list-wilayah-dept" class="form-control" value="ALL" placeholder="ALL / KANTOR / PROSES 1" required style="text-transform:uppercase;">
+                <datalist id="list-wilayah-dept">
+                  <option value="ALL">Semua Department (ALL)</option>
+                </datalist>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <button type="submit" id="btn-create-user" class="btn btn-primary" style="width:100%;height:38px;font-weight:600;">💾 Simpan Akun Baru</button>
+              </div>
+            </form>
+          </div>
           <div class="panel-box" style="grid-column:1/-1;">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
               <h3 style="margin:0;">Monitor Seluruh Akun User &amp; Perangkat Aktif (Kick Sesi)</h3>
