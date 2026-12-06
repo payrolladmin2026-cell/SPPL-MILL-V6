@@ -1,5 +1,5 @@
 // === EDIT MARKER: Ubah v3 ke v4, v5, dst. setiap kali update kode ===
-const CACHE_NAME = 'sppl-mill-v7-cache-v18';
+const CACHE_NAME = 'sppl-mill-v7-cache-v20';
 
 const ASSETS_TO_CACHE = [
   './',
