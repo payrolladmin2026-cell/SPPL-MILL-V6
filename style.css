@@ -163,6 +163,17 @@ body {
   margin-left: 3px;
 }
 
+.period-pill-badge {
+  background: #dbeafe;
+  color: #1e3a8a;
+  border: 1px solid #93c5fd;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+
 .global-search-box {
   flex: 1;
   max-width: 440px;
@@ -416,6 +427,106 @@ body {
 .section-header h2 { font-size: 1.25rem; color: var(--navy-deep); }
 .section-header p { color: var(--muted); font-size: 0.85rem; margin-top: 2px; }
 
+/* ================= SLOT KALENDER PERIODE (TGL 1 S/D TGL 1 BLN DEPAN) ================= */
+.period-slots-panel {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.period-slots-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.period-slots-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 8px;
+}
+
+.date-slot-card {
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  border-radius: 9px;
+  padding: 8px 9px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 68px;
+  text-align: left;
+  position: relative;
+}
+
+.date-slot-card:hover {
+  border-color: #2563eb;
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(37, 99, 235, 0.12);
+}
+
+.date-slot-card.slot-empty {
+  background: #ffffff;
+  border-style: dashed;
+  border-color: #94a3b8;
+}
+
+.date-slot-card.slot-pending {
+  background: #fffbeb;
+  border-color: #f59e0b;
+}
+
+.date-slot-card.slot-approved-plan {
+  background: #eff6ff;
+  border-color: #3b82f6;
+}
+
+.date-slot-card.slot-final {
+  background: #f0fdf4;
+  border-color: #16a34a;
+}
+
+.date-slot-card.slot-next-month {
+  border-width: 2px;
+  border-color: #7c3aed;
+  background: #f5f3ff;
+}
+
+.date-slot-card.slot-selected {
+  outline: 2.5px solid #0f172a;
+  outline-offset: 1px;
+}
+
+.slot-day-num {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.slot-day-name {
+  font-size: 0.68rem;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.slot-status-tag {
+  margin-top: 5px;
+  font-size: 0.67rem;
+  font-weight: 700;
+  padding: 2px 5px;
+  border-radius: 4px;
+  display: inline-block;
+  width: fit-content;
+}
+
 /* ================= FORM & BUTTONS ================= */
 .form-group { margin-bottom: 12px; }
 .form-group label { display: block; font-size: 0.82rem; font-weight: 600; margin-bottom: 5px; }
@@ -659,7 +770,6 @@ input:read-only { background: #f8fafc; color: var(--muted); }
     background: #f1f5f9;
   }
 
-  /* 1. Top Header Ringkas & Responsif */
   .topbar-upper {
     flex-wrap: wrap !important;
     padding: 8px 12px !important;
@@ -677,7 +787,11 @@ input:read-only { background: #f8fafc; color: var(--muted); }
     max-width: 100% !important;
   }
 
-  /* Dropdown Notifikasi & Profil Rapi di HP */
+  .period-slots-grid {
+    grid-template-columns: repeat(3, 1fr) !important;
+    gap: 6px !important;
+  }
+
   .notif-dropdown-wrap {
     position: static !important;
   }
@@ -693,7 +807,6 @@ input:read-only { background: #f8fafc; color: var(--muted); }
     z-index: 1200 !important;
   }
 
-  /* 2. Bottom Navigation Bar Menempel di Bawah Layar HP */
   #nav-menu.topbar-nav-row {
     position: fixed !important;
     bottom: 0 !important;
@@ -734,7 +847,6 @@ input:read-only { background: #f8fafc; color: var(--muted); }
     display: block !important;
   }
 
-  /* 3. Tombol "+ Buat Rencana Baru" Jadi Floating Action Button (+) */
   #btn-open-rencana:not(.hidden) {
     position: fixed !important;
     bottom: 78px !important;
@@ -759,7 +871,6 @@ input:read-only { background: #f8fafc; color: var(--muted); }
     color: #ffffff;
   }
 
-  /* 4. Filter Bar & Input Anti Auto-Zoom (16px) */
   .main-container {
     padding: 10px 12px !important;
   }
@@ -782,11 +893,10 @@ input:read-only { background: #f8fafc; color: var(--muted); }
   input[type="time"],
   input[type="number"],
   select {
-    font-size: 16px !important; /* Mencegah iOS/Android auto-zoom saat ketik */
+    font-size: 16px !important;
     min-height: 40px;
   }
 
-  /* 5. Dashboard Rencana: Tabel Jadi Kartu Vertikal Tanpa Geser Samping */
   #view-rencana table,
   #view-rencana thead,
   #view-rencana tbody,
@@ -842,7 +952,6 @@ input:read-only { background: #f8fafc; color: var(--muted); }
   #view-rencana tbody td:nth-child(8) > div { width: 100% !important; }
   #view-rencana tbody td:nth-child(8) button { flex: 1 1 auto !important; }
 
-  /* 6. Modal Fullscreen Bottom-Sheet di HP */
   .modal {
     padding: 0 !important;
     align-items: flex-end !important;
@@ -867,7 +976,8 @@ input:read-only { background: #f8fafc; color: var(--muted); }
 
   #modal-detail-body,
   #modal-rencana form,
-  #modal-realisasi form {
+  #modal-realisasi form,
+  #modal-closing-periode form {
     flex: 1 1 auto !important;
     overflow-y: auto !important;
     padding-bottom: 12px !important;
@@ -886,8 +996,6 @@ input:read-only { background: #f8fafc; color: var(--muted); }
     flex: 1 1 45% !important;
   }
 
-  /* 7. TABEL DI DALAM MODAL (DETAIL, RENCANA, REALISASI) JADI KARTU VERTIKAL
-        -> NAMA, JAM MULAI, JAM SELESAI, TOTAL & TOMBOL LANGSUNG TERLIHAT TANPA GESER KIRI-KANAN */
   #modal-detail .table-responsive,
   #modal-rencana .table-responsive,
   #modal-realisasi .table-responsive {
@@ -948,7 +1056,6 @@ input:read-only { background: #f8fafc; color: var(--muted); }
     white-space: normal !important;
   }
 
-  /* Judul kecil otomatis di atas tiap kotak saat dibuka di HP (Tanpa ubah app.js) */
   #modal-detail .data-table td:nth-child(5)::before,
   #modal-realisasi .data-table td:nth-child(4)::before {
     content: "JAM MULAI";
@@ -985,7 +1092,6 @@ input:read-only { background: #f8fafc; color: var(--muted); }
     margin-bottom: 2px;
   }
 
-  /* Susunan Grid Modal Detail (9 Kolom) */
   #modal-detail .data-table td:nth-child(1) { grid-column: 1 / 2; font-size: 12px; color: #64748b; }
   #modal-detail .data-table td:nth-child(2) { grid-column: 2 / 4; align-items: flex-end !important; font-size: 12px; }
   #modal-detail .data-table td:nth-child(3) {
@@ -1018,39 +1124,35 @@ input:read-only { background: #f8fafc; color: var(--muted); }
   }
   #modal-detail .data-table td:nth-child(9) .btn { flex: 1; }
 
-  /* Susunan Grid Modal Realisasi (7 Kolom) */
-  #modal-realisasi .data-table td:nth-child(1) { grid-column: 1 / 4; font-size: 12px; color: #475569; }
+  #modal-realisasi .data-table td:nth-child(1) { grid-column: 1 / 4 !important; font-size: 12px; color: #475569; }
   #modal-realisasi .data-table td:nth-child(2) {
-    grid-column: 1 / 4;
+    grid-column: 1 / 4 !important;
     font-size: 14.5px;
     font-weight: 700;
     border-bottom: 1px dashed #e2e8f0 !important;
     padding-bottom: 6px !important;
   }
-  #modal-realisasi .data-table td:nth-child(3) { grid-column: 1 / 4; }
-  #modal-realisasi .data-table td:nth-child(4) { grid-column: 1 / 2; }
-  #modal-realisasi .data-table td:nth-child(5) { grid-column: 2 / 3; }
+  #modal-realisasi .data-table td:nth-child(3) {
+    grid-column: 1 / 4 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 100% !important;
+  }
+  #modal-realisasi .data-table td:nth-child(4) { grid-column: 1 / 2 !important; }
+  #modal-realisasi .data-table td:nth-child(5) { grid-column: 2 / 3 !important; }
   #modal-realisasi .data-table td:nth-child(6) {
-    grid-column: 3 / 4;
+    grid-column: 3 / 4 !important;
     background: #f1f5f9;
     padding: 4px 6px !important;
     border-radius: 6px;
     align-items: center !important;
   }
-  #modal-realisasi .data-table td:nth-child(7) { grid-column: 1 / 4; }
-
-  /* Susunan Grid Modal Rencana (8 atau 9 Kolom) */
-  #modal-rencana .data-table td:nth-child(1) { grid-column: 1 / 2; font-size: 12px; }
-  #modal-rencana .data-table td:nth-child(2) { grid-column: 2 / 4; align-items: flex-end !important; font-size: 12px; }
-  #modal-rencana .data-table td:nth-child(3) {
-    grid-column: 1 / 4;
-    font-size: 14.5px;
-    border-bottom: 1px dashed #e2e8f0 !important;
-    padding-bottom: 6px !important;
+  #modal-realisasi .data-table td:nth-child(7) {
+    grid-column: 1 / 4 !important;
+    width: 100% !important;
+    max-width: 100% !important;
   }
-  #modal-rencana .data-table td:nth-child(n+4) { grid-column: 1 / 4; }
 
-  /* Input jam & teks di dalam kartu modal melebar penuh */
   #modal-detail .data-table input[type="text"],
   #modal-rencana .data-table input[type="text"],
   #modal-realisasi .data-table input[type="text"],
@@ -1058,5 +1160,395 @@ input:read-only { background: #f8fafc; color: var(--muted); }
   #modal-realisasi .data-table select {
     width: 100% !important;
     min-width: 100% !important;
+    max-width: 100% !important;
   }
+}
+
+/* =========================================================
+   TAMPILAN RAMAH HP (CARD VIEW) UNTUK DAFTAR KARYAWAN
+   ========================================================= */
+@media (max-width: 768px) {
+  .table-karyawan-mobile,
+  .table-karyawan-mobile tbody,
+  .table-karyawan-mobile tr,
+  .table-karyawan-mobile td {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .table-karyawan-mobile thead {
+    display: none;
+  }
+
+  .table-karyawan-mobile tr {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+  }
+
+  .table-karyawan-mobile td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 0;
+    border-bottom: 1px dashed #f1f5f9;
+    font-size: 13px;
+    text-align: right;
+    white-space: normal !important;
+    word-break: break-word;
+  }
+
+  .table-karyawan-mobile td:last-child {
+    border-bottom: none;
+    padding-top: 10px;
+    padding-bottom: 2px;
+    justify-content: flex-end;
+  }
+
+  .table-karyawan-mobile td::before {
+    font-weight: 600;
+    color: #64748b;
+    text-align: left;
+    flex-shrink: 0;
+    font-size: 12px;
+  }
+
+  .table-karyawan-mobile td:nth-child(1)::before  { content: "NIK (EmployeeNo)"; }
+  .table-karyawan-mobile td:nth-child(2)::before  { content: "No. Absen"; }
+  .table-karyawan-mobile td:nth-child(3)::before  { content: "Nama Karyawan"; }
+  .table-karyawan-mobile td:nth-child(4)::before  { content: "Mill"; }
+  .table-karyawan-mobile td:nth-child(5)::before  { content: "Department"; }
+  .table-karyawan-mobile td:nth-child(6)::before  { content: "Jabatan"; }
+  .table-karyawan-mobile td:nth-child(7)::before  { content: "Tanggal Lahir"; }
+  .table-karyawan-mobile td:nth-child(8)::before  { content: "TMK"; }
+  .table-karyawan-mobile td:nth-child(9)::before  { content: "Status"; }
+  .table-karyawan-mobile td:nth-child(10)::before { content: "Code"; }
+  .table-karyawan-mobile td:nth-child(11)::before { content: "Sisa Kuota"; }
+  .table-karyawan-mobile td:nth-child(12)::before { content: "Aksi"; margin-right: auto; }
+
+  .table-karyawan-mobile td:nth-child(3) {
+    order: -1;
+    font-size: 15px;
+    font-weight: 700;
+    color: #0f172a;
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 8px;
+    margin-bottom: 4px;
+    text-align: left;
+    justify-content: flex-start;
+  }
+  .table-karyawan-mobile td:nth-child(3)::before {
+    display: none;
+  }
+}
+
+@media (min-width: 769px) {
+  .table-karyawan-mobile {
+    width: 100%;
+    table-layout: auto;
+  }
+
+  .table-karyawan-mobile th,
+  .table-karyawan-mobile td {
+    padding: 8px 6px !important;
+    font-size: 12px !important;
+    white-space: nowrap;
+  }
+
+  .table-karyawan-mobile td:nth-child(3),
+  .table-karyawan-mobile td:nth-child(6) {
+    white-space: normal !important;
+    max-width: 165px;
+    line-height: 1.25;
+  }
+
+  .table-karyawan-mobile td:nth-child(11) {
+    font-size: 11px !important;
+    line-height: 1.25;
+  }
+
+  .table-karyawan-mobile th:last-child,
+  .table-karyawan-mobile td:last-child {
+    text-align: center;
+    padding-right: 8px !important;
+  }
+
+  .table-karyawan-mobile td:last-child button {
+    padding: 4px 8px !important;
+    font-size: 11px !important;
+  }
+}
+
+/* =========================================================
+   TAMPILAN RAMAH HP KHUSUS DASHBOARD SAKIT & ITD (#view-sakit-itd)
+   ========================================================= */
+@media (max-width: 768px) {
+  #view-sakit-itd .filter-bar {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  #view-sakit-itd .filter-bar input,
+  #view-sakit-itd .filter-bar select,
+  #view-sakit-itd .filter-bar button {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  #view-sakit-itd .table-responsive {
+    overflow-x: visible !important;
+    background: transparent !important;
+    border: none !important;
+  }
+
+  #view-sakit-itd .data-table,
+  #view-sakit-itd .data-table thead,
+  #view-sakit-itd .data-table tbody,
+  #view-sakit-itd .data-table tr,
+  #view-sakit-itd .data-table td {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    white-space: normal !important;
+  }
+
+  #view-sakit-itd .data-table thead {
+    display: none !important;
+  }
+
+  #view-sakit-itd .data-table tr {
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 12px !important;
+    padding: 12px 14px !important;
+    margin-bottom: 12px !important;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05) !important;
+  }
+
+  #view-sakit-itd .data-table td {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: flex-start !important;
+    gap: 12px !important;
+    padding: 7px 0 !important;
+    border-bottom: 1px dashed #e2e8f0 !important;
+    text-align: right !important;
+    font-size: 0.83rem !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+  }
+
+  #view-sakit-itd .data-table td:last-child {
+    border-bottom: none !important;
+    padding-top: 9px !important;
+    padding-bottom: 2px !important;
+  }
+
+  #view-sakit-itd .data-table td::before {
+    content: attr(data-label) !important;
+    font-weight: 600 !important;
+    color: #64748b !important;
+    text-align: left !important;
+    flex: 0 0 105px !important;
+    font-size: 0.78rem !important;
+    white-space: normal !important;
+  }
+
+  #view-sakit-itd .data-table td > *:not(.role-pill) {
+    max-width: calc(100% - 115px) !important;
+    text-align: right !important;
+  }
+
+  #view-sakit-itd .data-table td .role-pill {
+    white-space: normal !important;
+    text-align: right !important;
+    line-height: 1.25 !important;
+  }
+
+  #view-sakit-itd .data-table td:last-child > div {
+    max-width: calc(100% - 115px) !important;
+    justify-content: flex-end !important;
+  }
+
+  #view-sakit-itd .data-table td[data-label="Lampiran Bukti"] .btn {
+    white-space: normal !important;
+    text-align: left !important;
+    line-height: 1.25 !important;
+  }
+}
+
+/* === MODAL PREVIEW LAMPIRAN (IN-APP VIEWER - DESKTOP & MOBILE) === */
+#modalPreviewLampiran {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100vw;
+    height: 100vh;
+    background: rgba(15, 23, 42, 0.72);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    z-index: 99999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    box-sizing: border-box;
+}
+
+#modalPreviewLampiran.hidden {
+    display: none !important;
+}
+
+#modalPreviewLampiran .modal-preview-box {
+    background: #ffffff;
+    border-radius: 14px;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.35);
+    width: 100%;
+    max-width: 860px;
+    height: 86vh;
+    max-height: 86vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    animation: previewZoomIn 0.18s ease-out;
+}
+
+@keyframes previewZoomIn {
+    from { opacity: 0; transform: scale(0.96); }
+    to { opacity: 1; transform: scale(1); }
+}
+
+#modalPreviewLampiran .modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+    background: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+#modalPreviewLampiran .modal-header h3 {
+    margin: 0;
+    font-size: 0.98rem;
+    font-weight: 700;
+    color: #0f172a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#modalPreviewLampiran .btn-close-modal {
+    background: #e2e8f0;
+    color: #334155;
+    border: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    font-size: 1rem;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+#modalPreviewLampiran .btn-close-modal:hover {
+    background: #cbd5e1;
+    color: #0f172a;
+}
+
+#modalPreviewLampiran .preview-lampiran-body {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #1e293b;
+    padding: 10px;
+    overflow: auto;
+    position: relative;
+}
+
+#modalPreviewLampiran .preview-media {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: 6px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+
+#modalPreviewLampiran .preview-frame {
+    width: 100%;
+    height: 100%;
+    border: none;
+    border-radius: 6px;
+    background: #ffffff;
+}
+
+#modalPreviewLampiran .preview-status {
+    color: #f8fafc;
+    text-align: center;
+    padding: 20px;
+    font-size: 0.92rem;
+    line-height: 1.5;
+}
+
+#modalPreviewLampiran .preview-lampiran-footer {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 18px;
+    background: #f8fafc;
+    border-top: 1px solid #e2e8f0;
+}
+
+@media (max-width: 640px) {
+    #modalPreviewLampiran {
+        padding: 0;
+        align-items: flex-end;
+    }
+
+    #modalPreviewLampiran .modal-preview-box {
+        max-width: 100%;
+        width: 100%;
+        height: 90dvh;
+        max-height: 90dvh;
+        border-radius: 18px 18px 0 0;
+    }
+
+    #modalPreviewLampiran .modal-header {
+        padding: 12px 14px;
+    }
+
+    #modalPreviewLampiran .modal-header h3 {
+        font-size: 0.9rem;
+    }
+
+    #modalPreviewLampiran .preview-lampiran-body {
+        padding: 6px;
+    }
+
+    #modalPreviewLampiran .preview-lampiran-footer {
+        padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+        justify-content: space-between;
+    }
+
+    #modalPreviewLampiran .preview-lampiran-footer .btn {
+        flex: 1;
+        justify-content: center;
+        padding: 10px 12px;
+        font-size: 0.88rem;
+    }
 }
