@@ -732,7 +732,8 @@
               <h3 style="margin:0;">Monitor Seluruh Akun User &amp; Perangkat Aktif (Kick Sesi)</h3>
               <button type="button" class="btn btn-sm btn-secondary" onclick="refreshAllData()">🔄 Segarkan Status Online</button>
             </div>
-            <p class="text-muted" style="margin-bottom:10px;">Menu ini hanya tersedia untuk Payroll, Admin, dan Super Admin. Payroll dapat melihat password akun operasional; Admin dapat melihat password akun selain Super Admin; Super Admin dapat melihat seluruh password. Tombol Nonaktifkan akan mencabut sesi aktif dan memblokir login sampai akun diaktifkan kembali.</p>
+            <p class="text-muted" style="margin-bottom:10px;">Menu ini hanya untuk Payroll, Admin, dan Super Admin sesuai hak akses. Pantauan koneksi diperbarui langsung dari Firebase. Perangkat akan logout otomatis setelah 60 menit tidak aktif, dengan peringatan 1 menit sebelumnya. Force Disconnect hanya memutus sesi perangkat pada akun yang dipilih.</p>
+            <div id="connection-monitor-summary" class="connection-monitor-summary" aria-live="polite"></div>
             <div class="monitor-toolbar">
               <label for="admin-users-monitor-search">Cari akun berdasarkan User ID, nama, role, Mill, Department, atau Device ID</label>
               <input type="search" id="admin-users-monitor-search" class="monitor-search-input" placeholder="Contoh: K10_ASK, K14, Payroll, PROSES 1..." oninput="filterAdminUsersMonitor()" autocomplete="off">
@@ -746,7 +747,7 @@
                     <th>Role / Jabatan</th>
                     <th>Wilayah (Mill / Dept)</th>
                     <th>Password</th>
-                    <th>Status Login &amp; Device ID</th>
+                    <th>Status Koneksi &amp; Device ID</th>
                     <th>Aksi Admin / Payroll</th>
                   </tr>
                 </thead>
@@ -1125,6 +1126,18 @@
             <button type="button" class="btn btn-secondary" onclick="tutupModalPreviewLampiran()">Tutup</button>
         </div>
     </div>
+</div>
+
+<!-- Peringatan otomatis sebelum sesi berakhir karena tidak ada aktivitas -->
+<div id="idle-warning-modal" class="modal-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="idle-warning-title" aria-describedby="idle-warning-description">
+  <div class="modal-card idle-warning-card">
+    <div class="idle-warning-icon">⏳</div>
+    <h3 id="idle-warning-title">Sesi akan berakhir otomatis</h3>
+    <p id="idle-warning-description">Tidak ada aktivitas terdeteksi. Untuk menjaga keamanan akun, Anda akan logout otomatis dalam:</p>
+    <div id="idle-warning-countdown" class="idle-warning-countdown">01:00</div>
+    <p class="idle-warning-note">Gerakkan mouse, tekan tombol keyboard, atau pilih tombol di bawah untuk melanjutkan sesi.</p>
+    <button type="button" id="btn-idle-keepalive" class="btn btn-primary">Saya Masih Aktif</button>
+  </div>
 </div>
 </body>
 </html>
