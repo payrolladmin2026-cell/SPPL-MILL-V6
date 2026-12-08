@@ -1,6 +1,6 @@
 import { db } from "./firebase-config.js";
 import {
-  ref, get, set, update, remove, query, orderByChild, equalTo, onValue
+  ref, get, set, update, remove, query, orderByChild, equalTo, onValue, onDisconnect
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 
 // =========================================================================
@@ -417,6 +417,23 @@ let accessPermissionDraft = {};
 let accessControlReady = false;
 let accessUiInitialized = false;
 let activeSessionUnsubscribe = null;
+let activeConnectionUnsubscribe = null;
+let idleMonitorInterval = null;
+let currentSessionId = null;
+let lastActivityAt = 0;
+let lastActivityWriteAt = 0;
+let idleWarningActive = false;
+let idleLogoutStarted = false;
+let adminSessionMonitorUnsubscribers = [];
+let adminMonitorUsersCache = [];
+let adminMonitorSessionsCache = {};
+let adminMonitorConnectionsCache = {};
+
+const IDLE_TIMEOUT_MS = 60 * 60 * 1000;
+const IDLE_WARNING_LEAD_MS = 60 * 1000;
+const ACTIVITY_WRITE_THROTTLE_MS = 15 * 1000;
+const SESSION_ID_STORAGE_KEY = "sppl_v7_session_id";
+const ACTIVITY_STORAGE_PREFIX = "sppl_v7_last_activity_";
 
 // Akun Super Admin SPPL MILL yang disepakati untuk pemasangan ini.
 // Pastikan User_ID pada Sheet Users juga menggunakan ADM99.
@@ -550,27 +567,245 @@ function canChangeAccountStatus(targetUser) {
   return false;
 }
 
+function getActivityStorageKey(userId) {
+  return ACTIVITY_STORAGE_PREFIX + sanitizeKey(userId);
+}
+
+function getOrCreateSessionId() {
+  let sessionId = localStorage.getItem(SESSION_ID_STORAGE_KEY);
+  if (!sessionId) {
+    sessionId = "SES-" + (window.crypto?.randomUUID
+      ? window.crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`).toUpperCase();
+    localStorage.setItem(SESSION_ID_STORAGE_KEY, sessionId);
+  }
+  currentSessionId = sessionId;
+  return sessionId;
+}
+
+function stopIdleSessionMonitor() {
+  if (idleMonitorInterval) {
+    clearInterval(idleMonitorInterval);
+    idleMonitorInterval = null;
+  }
+  ["pointerdown", "pointermove", "keydown", "wheel", "scroll", "touchstart", "click", "input", "focus"].forEach(eventName => {
+    document.removeEventListener(eventName, recordSessionActivity, true);
+  });
+  window.removeEventListener("storage", handleActivityStorageEvent);
+  window.removeEventListener("focus", handleSessionWindowFocus, true);
+  document.removeEventListener("visibilitychange", handleSessionVisibilityChange, true);
+  idleWarningActive = false;
+  idleLogoutStarted = false;
+  document.getElementById("idle-warning-modal")?.classList.add("hidden");
+}
+
+function stopSessionPresence() {
+  if (typeof activeConnectionUnsubscribe === "function") {
+    activeConnectionUnsubscribe();
+    activeConnectionUnsubscribe = null;
+  }
+}
+
 function stopActiveSessionGuard() {
   if (typeof activeSessionUnsubscribe === "function") {
     activeSessionUnsubscribe();
     activeSessionUnsubscribe = null;
   }
+  stopSessionPresence();
+  stopIdleSessionMonitor();
+}
+
+function stopAdminSessionMonitor() {
+  adminSessionMonitorUnsubscribers.forEach(unsubscribe => {
+    try { unsubscribe(); } catch (_) {}
+  });
+  adminSessionMonitorUnsubscribers = [];
+  adminMonitorUsersCache = [];
+  adminMonitorSessionsCache = {};
+  adminMonitorConnectionsCache = {};
+}
+
+function showIdleWarning(remainingMs) {
+  const modal = document.getElementById("idle-warning-modal");
+  const countdown = document.getElementById("idle-warning-countdown");
+  if (!modal || !countdown) return;
+  const seconds = Math.max(0, Math.ceil(remainingMs / 1000));
+  const minutes = String(Math.floor(seconds / 60)).padStart(2, "0");
+  const restSeconds = String(seconds % 60).padStart(2, "0");
+  countdown.textContent = `${minutes}:${restSeconds}`;
+  modal.classList.remove("hidden");
+  idleWarningActive = true;
+}
+
+function hideIdleWarning() {
+  document.getElementById("idle-warning-modal")?.classList.add("hidden");
+  idleWarningActive = false;
+}
+
+function writeSessionActivity(timestamp = Date.now()) {
+  if (!currentUser || !currentSessionId) return;
+  const uid = sanitizeKey(currentUser.User_ID);
+  const sessionId = currentSessionId;
+  const iso = new Date(timestamp).toISOString();
+  const updates = {
+    [`Active_Sessions/${uid}/Last_Activity_At`]: iso,
+    [`Active_Sessions/${uid}/Last_Activity_Epoch`]: timestamp,
+    [`Connection_Sessions/${uid}/${sessionId}/Last_Activity_At`]: iso,
+    [`Connection_Sessions/${uid}/${sessionId}/Last_Activity_Epoch`]: timestamp
+  };
+  update(ref(db), updates).catch(err => console.warn("Gagal memperbarui aktivitas sesi:", err));
+}
+
+function recordSessionActivity() {
+  if (!currentUser || idleLogoutStarted) return;
+  const now = Date.now();
+  // Pointer movement dibatasi agar tidak menulis localStorage/Firebase pada setiap pixel.
+  if (now - lastActivityAt < 1000) return;
+  lastActivityAt = now;
+  try {
+    localStorage.setItem(getActivityStorageKey(currentUser.User_ID), String(now));
+  } catch (_) {}
+  hideIdleWarning();
+
+  if (now - lastActivityWriteAt >= ACTIVITY_WRITE_THROTTLE_MS) {
+    lastActivityWriteAt = now;
+    writeSessionActivity(now);
+  }
+}
+
+function handleActivityStorageEvent(event) {
+  if (!currentUser || event.key !== getActivityStorageKey(currentUser.User_ID)) return;
+  const sharedTime = Number(event.newValue || 0);
+  if (Number.isFinite(sharedTime) && sharedTime > lastActivityAt) {
+    lastActivityAt = sharedTime;
+    hideIdleWarning();
+  }
+}
+
+function handleSessionWindowFocus() {
+  if (Date.now() - lastActivityAt >= IDLE_TIMEOUT_MS) {
+    checkIdleSession();
+    return;
+  }
+  recordSessionActivity();
+}
+
+function handleSessionVisibilityChange() {
+  if (document.visibilityState !== "visible") return;
+  if (Date.now() - lastActivityAt >= IDLE_TIMEOUT_MS) {
+    checkIdleSession();
+    return;
+  }
+  recordSessionActivity();
+}
+
+function checkIdleSession() {
+  if (!currentUser || idleLogoutStarted || !lastActivityAt) return;
+  const elapsed = Date.now() - lastActivityAt;
+  const remaining = IDLE_TIMEOUT_MS - elapsed;
+
+  if (remaining <= 0) {
+    idleLogoutStarted = true;
+    hideIdleWarning();
+    performLogout("idle");
+    return;
+  }
+
+  if (remaining <= IDLE_WARNING_LEAD_MS) {
+    showIdleWarning(remaining);
+  } else if (idleWarningActive) {
+    hideIdleWarning();
+  }
+}
+
+function startIdleSessionMonitor(userId, initialActivityTimestamp = null) {
+  stopIdleSessionMonitor();
+  const key = getActivityStorageKey(userId);
+  const storedTime = Number(localStorage.getItem(key) || 0);
+  const suppliedTime = Number(initialActivityTimestamp || 0);
+  const possibleTimes = [storedTime, suppliedTime].filter(value => Number.isFinite(value) && value > 0);
+  // Untuk sesi lama sebelum fitur ini dipasang, mulai hitungan dari waktu pemulihan.
+  lastActivityAt = possibleTimes.length ? Math.min(Date.now(), Math.max(...possibleTimes)) : Date.now();
+  lastActivityWriteAt = 0;
+  idleLogoutStarted = false;
+  localStorage.setItem(key, String(lastActivityAt));
+
+  ["pointerdown", "pointermove", "keydown", "wheel", "scroll", "touchstart", "click", "input", "focus"].forEach(eventName => {
+    document.addEventListener(eventName, recordSessionActivity, { capture: true, passive: true });
+  });
+  window.addEventListener("storage", handleActivityStorageEvent);
+  window.addEventListener("focus", handleSessionWindowFocus, true);
+  document.addEventListener("visibilitychange", handleSessionVisibilityChange, true);
+  idleMonitorInterval = setInterval(checkIdleSession, 1000);
+  checkIdleSession();
+}
+
+function forceLocalSessionLogout(message) {
+  const oldUserId = currentUser?.User_ID;
+  stopActiveSessionGuard();
+  if (oldUserId) localStorage.removeItem(getActivityStorageKey(oldUserId));
+  localStorage.removeItem("sppl_v6_user");
+  localStorage.removeItem(SESSION_ID_STORAGE_KEY);
+  currentSessionId = null;
+  clearUserScopedState();
+  document.getElementById("app-shell")?.classList.add("hidden");
+  document.getElementById("login-screen")?.classList.remove("hidden");
+  showLoginError(message || "Sesi Anda telah berakhir. Silakan login kembali.");
 }
 
 function startActiveSessionGuard(userId) {
   stopActiveSessionGuard();
   const safeUid = sanitizeKey(userId);
+  const expectedSessionId = currentSessionId;
   activeSessionUnsubscribe = onValue(ref(db, `Active_Sessions/${safeUid}`), snapshot => {
     if (!currentUser || sanitizeKey(currentUser.User_ID) !== safeUid) return;
     const session = snapshot.exists() ? snapshot.val() : null;
-    if (session && (!session.Device_ID || session.Device_ID === DEVICE_ID)) return;
-    stopActiveSessionGuard();
-    localStorage.removeItem("sppl_v6_user");
-    clearUserScopedState();
-    document.getElementById("app-shell")?.classList.add("hidden");
-    document.getElementById("login-screen")?.classList.remove("hidden");
-    showLoginError("Sesi akun Anda telah dicabut atau akun dinonaktifkan oleh Admin / Payroll. Silakan hubungi pengelola akun.");
+    const sameDevice = session && (!session.Device_ID || session.Device_ID === DEVICE_ID);
+    const sameSession = session && (!session.Session_ID || session.Session_ID === expectedSessionId);
+    if (sameDevice && sameSession) return;
+    forceLocalSessionLogout("Sesi akun Anda telah dicabut, diputus oleh Admin / Payroll, atau digunakan dari sesi lain. Silakan login kembali.");
   }, error => console.warn("Pemantauan sesi gagal:", error));
+}
+
+function startSessionPresence(userId) {
+  stopSessionPresence();
+  const safeUid = sanitizeKey(userId);
+  const expectedSessionId = currentSessionId || getOrCreateSessionId();
+  const presenceRef = ref(db, `Connection_Sessions/${safeUid}/${expectedSessionId}`);
+  const sessionRef = ref(db, `Active_Sessions/${safeUid}`);
+
+  activeConnectionUnsubscribe = onValue(ref(db, ".info/connected"), async snapshot => {
+    if (snapshot.val() !== true || !currentUser || currentSessionId !== expectedSessionId) return;
+    try {
+      // Pastikan sesi belum dicabut sebelum mendaftarkan ulang status online.
+      const activeSnap = await get(sessionRef);
+      const active = activeSnap.exists() ? activeSnap.val() : null;
+      if (!active || active.Device_ID !== DEVICE_ID || active.Session_ID !== expectedSessionId) {
+        forceLocalSessionLogout("Koneksi terputus dan sesi Anda sudah tidak berlaku. Silakan login kembali.");
+        return;
+      }
+
+      await onDisconnect(presenceRef).remove();
+      if (!currentUser || currentSessionId !== expectedSessionId) return;
+      const connectedAt = new Date().toISOString();
+      await set(presenceRef, {
+        User_ID: String(currentUser.User_ID || userId),
+        Nama_Lengkap: String(currentUser.Nama_Lengkap || ""),
+        Device_ID: DEVICE_ID,
+        Session_ID: expectedSessionId,
+        Status: "CONNECTED",
+        Connected_At: connectedAt,
+        Last_Activity_At: new Date(lastActivityAt || Date.now()).toISOString(),
+        Last_Activity_Epoch: lastActivityAt || Date.now()
+      });
+      await update(sessionRef, {
+        Connection_Status: "CONNECTED",
+        Last_Connected_At: connectedAt
+      });
+    } catch (error) {
+      console.warn("Gagal mendaftarkan status koneksi perangkat:", error);
+    }
+  }, error => console.warn("Pemantauan koneksi Firebase gagal:", error));
 }
 
 function hasPermission(permissionKey, scope = {}) {
@@ -1385,6 +1620,7 @@ function persistCurrentSessionUser() {
 }
 function clearUserScopedState() {
   stopActiveSessionGuard();
+  stopAdminSessionMonitor();
   currentUser = null;
   masterEmployees = [];
   allRencana = [];
@@ -1427,22 +1663,56 @@ async function restoreSession() {
         if (sessSnap.exists() && userSnap.exists()) {
           const sessData = sessSnap.val();
           const freshUser = userSnap.val();
-          if (sessData.Device_ID && sessData.Device_ID !== DEVICE_ID) {
+          const storedSessionId = localStorage.getItem(SESSION_ID_STORAGE_KEY);
+          const sessionMatches = !sessData.Session_ID || !storedSessionId || sessData.Session_ID === storedSessionId;
+          if ((sessData.Device_ID && sessData.Device_ID !== DEVICE_ID) || !sessionMatches) {
             localStorage.removeItem("sppl_v6_user");
+            localStorage.removeItem(SESSION_ID_STORAGE_KEY);
             clearUserScopedState();
-            alert("Sesi Anda telah diambil alih oleh perangkat lain atau di-reset oleh Admin / Payroll.");
+            alert("Sesi Anda telah diambil alih oleh perangkat atau sesi lain, atau di-reset oleh Admin / Payroll.");
           } else if (String(freshUser.Status_Aktif || "") === "Aktif") {
+            currentSessionId = sessData.Session_ID || getOrCreateSessionId();
+            localStorage.setItem(SESSION_ID_STORAGE_KEY, currentSessionId);
+            if (!sessData.Session_ID) {
+              await update(ref(db, `Active_Sessions/${safeUid}`), {
+                Session_ID: currentSessionId,
+                Last_Activity_At: new Date().toISOString(),
+                Last_Activity_Epoch: Date.now(),
+                Connection_Status: "CONNECTING"
+              });
+            }
+            const storedActivity = Number(localStorage.getItem(getActivityStorageKey(parsed.User_ID)) || 0);
+            const serverActivity = Number(sessData.Last_Activity_Epoch || 0) || Date.parse(sessData.Last_Activity_At || "") || 0;
+            const lastActivity = Math.max(storedActivity, serverActivity);
+            if (lastActivity > 0 && Date.now() - lastActivity >= IDLE_TIMEOUT_MS) {
+              await remove(ref(db, `Active_Sessions/${safeUid}`));
+              await remove(ref(db, `Connection_Sessions/${safeUid}/${currentSessionId}`));
+              localStorage.removeItem("sppl_v6_user");
+              localStorage.removeItem(SESSION_ID_STORAGE_KEY);
+              localStorage.removeItem(getActivityStorageKey(parsed.User_ID));
+              currentSessionId = null;
+              clearUserScopedState();
+              document.getElementById("app-shell")?.classList.add("hidden");
+              document.getElementById("login-screen")?.classList.remove("hidden");
+              showLoginError("Sesi otomatis diakhiri karena tidak ada aktivitas selama 60 menit. Silakan login kembali.");
+              hideAppLoading();
+              return;
+            }
             currentUser = { User_ID: parsed.User_ID, ...freshUser };
             persistCurrentSessionUser();
             startActiveSessionGuard(parsed.User_ID);
+            startIdleSessionMonitor(parsed.User_ID, lastActivity);
+            startSessionPresence(parsed.User_ID);
             await initDashboard();
             return;
           } else {
             localStorage.removeItem("sppl_v6_user");
+            localStorage.removeItem(SESSION_ID_STORAGE_KEY);
             clearUserScopedState();
           }
         } else {
           localStorage.removeItem("sppl_v6_user");
+          localStorage.removeItem(SESSION_ID_STORAGE_KEY);
           clearUserScopedState();
         }
       }
@@ -1450,6 +1720,7 @@ async function restoreSession() {
       console.warn("Gagal memulihkan sesi:", e);
       clearUserScopedState();
       localStorage.removeItem("sppl_v6_user");
+      localStorage.removeItem(SESSION_ID_STORAGE_KEY);
     }
   }
   document.getElementById("app-shell")?.classList.add("hidden");
@@ -1497,25 +1768,49 @@ document.getElementById("login-form")?.addEventListener("submit", async (e) => {
 
     const sessionRef = ref(db, `Active_Sessions/${safeUid}`);
     const sessionSnap = await get(sessionRef);
+    const loginSessionId = getOrCreateSessionId();
     if (sessionSnap.exists()) {
       const sVal = sessionSnap.val();
-      if (sVal.Device_ID && sVal.Device_ID !== DEVICE_ID) {
-        showLoginError(`Akun ${userId} sedang aktif di perangkat lain (${sVal.Device_ID}). Hubungi Admin atau Payroll untuk Kick Sesi.`);
-        return;
+      const sameBrowserSession = sVal.Device_ID === DEVICE_ID && (!sVal.Session_ID || sVal.Session_ID === loginSessionId);
+      if (!sameBrowserSession) {
+        // Sesi baru dianggap benar-benar aktif jika presence Firebase masih ada.
+        const oldSessionId = String(sVal.Session_ID || "");
+        const oldPresenceSnap = oldSessionId
+          ? await get(ref(db, `Connection_Sessions/${safeUid}/${oldSessionId}`))
+          : null;
+        if (oldPresenceSnap?.exists()) {
+          showLoginError(`Akun ${userId} sedang aktif di perangkat lain (${sVal.Device_ID || "Device tidak diketahui"}). Minta Admin / Payroll melakukan Force Disconnect pada perangkat tersebut.`);
+          return;
+        }
+        // Sesi dengan Session_ID tetapi tanpa presence adalah sisa koneksi lama.
+        // Sesi lawas tanpa Session_ID tetap perlu dicabut manual untuk mencegah pengambilalihan.
+        if (!oldSessionId) {
+          showLoginError(`Akun ${userId} masih memiliki sesi lama yang belum mendukung Connection Monitor. Minta Admin / Payroll membersihkan sesi tersebut terlebih dahulu.`);
+          return;
+        }
+        await remove(sessionRef);
       }
     }
 
+    const loginAt = new Date().toISOString();
     await set(sessionRef, {
       User_ID: userId,
       Nama_Lengkap: userData.Nama_Lengkap,
       Device_ID: DEVICE_ID,
+      Session_ID: loginSessionId,
       Status: "ACTIVE",
-      Login_At: new Date().toISOString()
+      Connection_Status: "CONNECTING",
+      Login_At: loginAt,
+      Last_Activity_At: loginAt,
+      Last_Activity_Epoch: Date.now()
     });
 
+    currentSessionId = loginSessionId;
     currentUser = { User_ID: userId, ...userData };
     persistCurrentSessionUser();
     startActiveSessionGuard(userId);
+    startIdleSessionMonitor(userId, Date.now());
+    startSessionPresence(userId);
     await initDashboard();
   } catch (err) {
     console.error(err);
@@ -1525,6 +1820,8 @@ document.getElementById("login-form")?.addEventListener("submit", async (e) => {
     }
     clearUserScopedState();
     localStorage.removeItem("sppl_v6_user");
+    localStorage.removeItem(SESSION_ID_STORAGE_KEY);
+    currentSessionId = null;
     document.getElementById("app-shell")?.classList.add("hidden");
     document.getElementById("login-screen")?.classList.remove("hidden");
   } finally {
@@ -1534,24 +1831,43 @@ document.getElementById("login-form")?.addEventListener("submit", async (e) => {
   }
 });
 
-async function performLogout() {
+async function performLogout(reason = "manual") {
   const oldUserId = currentUser?.User_ID;
+  const oldSessionId = currentSessionId;
+  const safeUid = oldUserId ? sanitizeKey(oldUserId) : "";
   stopActiveSessionGuard();
-  showAppLoading("Mengakhiri sesi akun...");
+  showAppLoading(reason === "idle" ? "Sesi berakhir karena tidak ada aktivitas..." : "Mengakhiri sesi akun...");
   if (oldUserId) {
-    try { await remove(ref(db, `Active_Sessions/${sanitizeKey(oldUserId)}`)); }
-    catch (e) { console.warn(e); }
+    try {
+      const sessionRef = ref(db, `Active_Sessions/${safeUid}`);
+      const sessionSnap = await get(sessionRef);
+      const session = sessionSnap.exists() ? sessionSnap.val() : null;
+      // Jangan menghapus sesi baru milik perangkat lain akibat perlombaan antar-tab.
+      if (session && session.Device_ID === DEVICE_ID && (!session.Session_ID || session.Session_ID === oldSessionId)) {
+        await remove(sessionRef);
+      }
+      if (oldSessionId) await remove(ref(db, `Connection_Sessions/${safeUid}/${oldSessionId}`));
+    } catch (e) {
+      console.warn("Pembersihan sesi saat logout gagal:", e);
+    }
+    localStorage.removeItem(getActivityStorageKey(oldUserId));
   }
   localStorage.removeItem("sppl_v6_user");
+  localStorage.removeItem(SESSION_ID_STORAGE_KEY);
+  currentSessionId = null;
   clearUserScopedState();
   document.getElementById("app-shell")?.classList.add("hidden");
   document.getElementById("login-screen")?.classList.remove("hidden");
   const pass = document.getElementById("login-password");
   if (pass) pass.value = "";
   hideAppLoading();
+  if (reason === "idle") {
+    showLoginError("Sesi otomatis diakhiri karena tidak ada aktivitas selama 60 menit. Silakan login kembali untuk melanjutkan.");
+  }
 }
 
-document.getElementById("btn-logout")?.addEventListener("click", performLogout);
+document.getElementById("btn-logout")?.addEventListener("click", () => performLogout("manual"));
+document.getElementById("btn-idle-keepalive")?.addEventListener("click", () => recordSessionActivity());
 
 document.getElementById("btn-open-change-pass")?.addEventListener("click", () => {
   document.getElementById("form-change-password").reset();
@@ -6010,6 +6326,7 @@ async function loadAdminUsersAndSessions() {
   // Role lain tidak boleh memuat node Users maupun melihat tabel monitor.
   if (!canAccessAccountMonitor() || !hasPermission("admin.sessions.view")) {
     tbody.replaceChildren();
+    stopAdminSessionMonitor();
     return;
   }
   const optAdmin = document.getElementById("opt-role-admin");
@@ -6027,30 +6344,74 @@ async function loadAdminUsersAndSessions() {
     deptListEl.innerHTML = `<option value="ALL">Semua Department (ALL)</option>` +
       uniqDepts.map(d => `<option value="${d}">${d}</option>`).join("");
   }
-  const [usersSnap, sessSnap] = await Promise.all([
-    get(ref(db, "Users")),
-    get(ref(db, "Active_Sessions"))
-  ]);
 
-  const activeMap = sessSnap.exists() ? sessSnap.val() : {};
-  const users = usersSnap.exists() ? Object.values(usersSnap.val()) : [];
+  const usersSnap = await get(ref(db, "Users"));
+  adminMonitorUsersCache = usersSnap.exists() ? Object.values(usersSnap.val()) : [];
+  adminMonitorSessionsCache = {};
+  adminMonitorConnectionsCache = {};
+  stopAdminSessionMonitor();
+  // stopAdminSessionMonitor mereset cache; pulihkan daftar akun setelah unsubscribe lama.
+  adminMonitorUsersCache = usersSnap.exists() ? Object.values(usersSnap.val()) : [];
+
+  adminSessionMonitorUnsubscribers = [
+    onValue(ref(db, "Active_Sessions"), snapshot => {
+      adminMonitorSessionsCache = snapshot.exists() ? snapshot.val() : {};
+      renderAdminUsersAndSessions();
+    }, error => console.warn("Monitor Active_Sessions gagal:", error)),
+    onValue(ref(db, "Connection_Sessions"), snapshot => {
+      adminMonitorConnectionsCache = snapshot.exists() ? snapshot.val() : {};
+      renderAdminUsersAndSessions();
+    }, error => console.warn("Monitor Connection_Sessions gagal:", error))
+  ];
+}
+
+function formatMonitorLastActivity(session, presence) {
+  const raw = presence?.Last_Activity_At || session?.Last_Activity_At || "";
+  const epoch = Number(presence?.Last_Activity_Epoch || session?.Last_Activity_Epoch || 0) || Date.parse(raw || "");
+  if (!Number.isFinite(epoch) || epoch <= 0) return "Aktivitas belum tercatat";
+  const dateLabel = new Date(epoch).toLocaleString("id-ID", { dateStyle: "short", timeStyle: "medium" });
+  const minutes = Math.max(0, Math.floor((Date.now() - epoch) / 60000));
+  return `Aktif terakhir: ${dateLabel} • ${minutes} menit lalu`;
+}
+
+function renderAdminUsersAndSessions() {
+  const tbody = document.getElementById("admin-users-monitor-tbody");
+  if (!tbody || !currentUser || !canAccessAccountMonitor() || !hasPermission("admin.sessions.view")) return;
+
+  const activeMap = adminMonitorSessionsCache || {};
+  const connectionMap = adminMonitorConnectionsCache || {};
+  const users = [...(adminMonitorUsersCache || [])];
+  let liveCount = 0;
+  let staleCount = 0;
 
   users.sort((a, b) => {
-    const aOn = activeMap[sanitizeKey(a.User_ID)] ? 0 : 1;
-    const bOn = activeMap[sanitizeKey(b.User_ID)] ? 0 : 1;
-    if (aOn !== bOn) return aOn - bOn;
+    const aSession = activeMap[sanitizeKey(a.User_ID)];
+    const bSession = activeMap[sanitizeKey(b.User_ID)];
+    const aOnline = aSession && aSession.Session_ID && connectionMap[sanitizeKey(a.User_ID)]?.[aSession.Session_ID] ? 0 : 1;
+    const bOnline = bSession && bSession.Session_ID && connectionMap[sanitizeKey(b.User_ID)]?.[bSession.Session_ID] ? 0 : 1;
+    if (aOnline !== bOnline) return aOnline - bOnline;
     return String(a.User_ID).localeCompare(String(b.User_ID));
   });
 
   tbody.innerHTML = users.map(u => {
     const uid = String(u.User_ID || "");
     const encodedUid = encodeURIComponent(uid);
-    const sess = activeMap[sanitizeKey(uid)];
+    const safeUid = sanitizeKey(uid);
+    const sess = activeMap[safeUid];
+    const presence = sess?.Session_ID ? connectionMap[safeUid]?.[sess.Session_ID] : null;
+    const isConnected = Boolean(sess && presence && presence.Status === "CONNECTED");
+    if (isConnected) liveCount++;
+    else if (sess) staleCount++;
+
     const accountStatus = String(u.Status_Aktif || "Aktif").trim() === "Aktif" ? "Aktif" : "Tidak Aktif";
-    const statusHtml = `${sess
-      ? `<span style="color:#16a34a;font-weight:bold;">🟢 Online</span><br><small><code>${escapeHtml(sess.Device_ID || "-")}</code> (${escapeHtml(sess.Login_At || "-")})</small>`
-      : `<span style="color:#64748b;">⚪ Offline</span>`}
-      <br><span class="monitor-account-status ${accountStatus === "Aktif" ? "is-active" : "is-inactive"}">${accountStatus === "Aktif" ? "AKUN AKTIF" : "AKUN NONAKTIF"}</span>`;
+    let connectionHtml = `<span style="color:#64748b;">⚪ Offline</span>`;
+    if (isConnected) {
+      connectionHtml = `<span style="color:#16a34a;font-weight:bold;">🟢 Online / Terhubung</span><br><small><code>${escapeHtml(sess.Device_ID || "-")}</code><br>${escapeHtml(formatMonitorLastActivity(sess, presence))}</small>`;
+    } else if (sess) {
+      const legacy = !sess.Session_ID;
+      connectionHtml = `<span style="color:#b45309;font-weight:bold;">${legacy ? "🟡 Sesi lama (belum dipantau)" : "🟠 Sesi tertinggal / terputus"}</span><br><small><code>${escapeHtml(sess.Device_ID || "-")}</code><br>${escapeHtml(formatMonitorLastActivity(sess, presence))}</small>`;
+    }
+    const statusHtml = `${connectionHtml}<br><span class="monitor-account-status ${accountStatus === "Aktif" ? "is-active" : "is-inactive"}">${accountStatus === "Aktif" ? "AKUN AKTIF" : "AKUN NONAKTIF"}</span>`;
 
     const canReveal = canRevealMonitoredPassword(u);
     const canStatus = canChangeAccountStatus(u);
@@ -6059,9 +6420,12 @@ async function loadAdminUsersAndSessions() {
         ? `<button class="btn btn-sm btn-warning" onclick="adminSetAccountStatus('${encodedUid}','Tidak Aktif')">⛔ Nonaktifkan</button>`
         : `<button class="btn btn-sm btn-success" onclick="adminSetAccountStatus('${encodedUid}','Aktif')">✅ Aktifkan</button>`)
       : "";
+    const sessionButton = sess && hasPermission("admin.sessions.kick")
+      ? `<button class="btn btn-sm btn-danger" onclick="resetSession('${encodedUid}','${encodeURIComponent(String(sess.Session_ID || ""))}')">${isConnected ? "⛔ Force Disconnect" : "🧹 Bersihkan Sesi"}</button>`
+      : "";
 
     return `
-      <tr data-monitor-search="${escapeHtml([uid, u.Nama_Lengkap, u.Role, u.Jabatan_Spesifik, u.Mill_Code, u.Department, sess?.Device_ID || "", accountStatus].join(" ").toLowerCase())}">
+      <tr data-monitor-search="${escapeHtml([uid, u.Nama_Lengkap, u.Role, u.Jabatan_Spesifik, u.Mill_Code, u.Department, sess?.Device_ID || "", accountStatus, isConnected ? "online terhubung" : "offline"].join(" ").toLowerCase())}">
         <td><strong>${escapeHtml(uid)}</strong></td>
         <td>${escapeHtml(u.Nama_Lengkap || "-")}</td>
         <td>${escapeHtml(u.Role || "-")}<br><small>${escapeHtml(u.Jabatan_Spesifik || "-")}</small></td>
@@ -6072,13 +6436,22 @@ async function loadAdminUsersAndSessions() {
         <td>${statusHtml}</td>
         <td><div class="monitor-action-buttons">
           ${canResetUserPassword(u) ? `<button class="btn btn-sm btn-primary" onclick="adminResetPassword('${escapeHtml(uid)}')">🔑 Reset Pass</button>` : ""}
-          ${sess && hasPermission("admin.sessions.kick") ? `<button class="btn btn-sm btn-danger" onclick="resetSession('${escapeHtml(uid)}')">👢 Kick Sesi</button>` : ""}
+          ${sessionButton}
           ${statusButton}
-          ${!canResetUserPassword(u) && !(sess && hasPermission("admin.sessions.kick")) && !statusButton ? `<span style="color:#94a3b8;font-size:0.78rem;">${sess ? "Online" : "Tidak login"}</span>` : ""}
+          ${!canResetUserPassword(u) && !sessionButton && !statusButton ? `<span style="color:#94a3b8;font-size:0.78rem;">${sess ? "Sesi tercatat" : "Tidak login"}</span>` : ""}
         </div></td>
       </tr>
     `;
   }).join("");
+
+  const summary = document.getElementById("connection-monitor-summary");
+  if (summary) {
+    summary.innerHTML = `
+      <div class="connection-summary-card"><strong>${users.length}</strong><span>Total akun</span></div>
+      <div class="connection-summary-card is-online"><strong>${liveCount}</strong><span>Perangkat terhubung</span></div>
+      <div class="connection-summary-card is-stale"><strong>${staleCount}</strong><span>Sesi terputus / tertinggal</span></div>
+    `;
+  }
   window.filterAdminUsersMonitor();
 }
 
@@ -6133,7 +6506,13 @@ window.adminSetAccountStatus = async function (encodedUserId, desiredStatus) {
   try {
     await updateUserStatusEverywhere(userId, status);
     if (status === "Tidak Aktif") {
-      await remove(ref(db, `Active_Sessions/${sanitizeKey(userId)}`));
+      const uidKey = sanitizeKey(userId);
+      const activeSnap = await get(ref(db, `Active_Sessions/${uidKey}`));
+      const activeSession = activeSnap.exists() ? activeSnap.val() : null;
+      await remove(ref(db, `Active_Sessions/${uidKey}`));
+      if (activeSession?.Session_ID) {
+        await remove(ref(db, `Connection_Sessions/${uidKey}/${activeSession.Session_ID}`));
+      }
     }
     await loadAdminUsersAndSessions();
     alert(status === "Aktif"
@@ -6178,15 +6557,41 @@ window.adminResetPassword = async function (targetUserId) {
   }
 };
 
-window.resetSession = async function (userId) {
+window.resetSession = async function (encodedUserId, encodedSessionId = "") {
   if (!requirePermission("admin.sessions.kick")) {
-    alert("Akses ditolak! Hanya Admin atau Payroll yang dapat melakukan Kick Sesi.");
+    alert("Akses ditolak! Hanya Admin atau Payroll yang memiliki izin Force Disconnect.");
     return;
   }
-  if (!confirm(`Keluarkan (kick) user ${userId} dari perangkat yang sedang aktif?`)) return;
-  await remove(ref(db, `Active_Sessions/${sanitizeKey(userId)}`));
-  await loadAdminUsersAndSessions();
-  alert(`User ${userId} berhasil dikeluarkan dari sesi aktif!`);
+  let userId = "";
+  let expectedSessionId = "";
+  try {
+    userId = decodeURIComponent(String(encodedUserId || ""));
+    expectedSessionId = decodeURIComponent(String(encodedSessionId || ""));
+  } catch (_) {
+    alert("Identitas perangkat tidak valid. Segarkan monitor lalu coba kembali.");
+    return;
+  }
+  const safeUid = sanitizeKey(userId);
+  const sessionRef = ref(db, `Active_Sessions/${safeUid}`);
+  const latestSnap = await get(sessionRef);
+  if (!latestSnap.exists()) {
+    await loadAdminUsersAndSessions();
+    return alert(`Sesi untuk ${userId} sudah tidak aktif.`);
+  }
+  const latestSession = latestSnap.val();
+  if (expectedSessionId && latestSession.Session_ID !== expectedSessionId) {
+    await loadAdminUsersAndSessions();
+    return alert("Sesi perangkat telah berubah. Monitor diperbarui; pastikan perangkat yang dipilih benar.");
+  }
+  const deviceLabel = latestSession.Device_ID || "perangkat tidak diketahui";
+  if (!confirm(`Force Disconnect perangkat ${deviceLabel} untuk akun ${userId}? Perangkat akan keluar dari aplikasi dan harus login kembali.`)) return;
+
+  // Hapus sesi pusat terlebih dahulu agar listener pada perangkat target langsung memaksanya logout.
+  await remove(sessionRef);
+  if (latestSession.Session_ID) {
+    await remove(ref(db, `Connection_Sessions/${safeUid}/${latestSession.Session_ID}`));
+  }
+  alert(`Perangkat ${deviceLabel} untuk akun ${userId} telah diputus.`);
 };
 document.getElementById("form-create-user")?.addEventListener("submit", async (e) => {
   e.preventDefault();
