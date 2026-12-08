@@ -15,8 +15,18 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌴</text></svg>">
   <link rel="stylesheet" href="style.css" />
   <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body>
+
+  <!-- Layar loading dipakai saat login / pergantian akun; app-shell tetap tersembunyi hingga data siap. -->
+  <div id="app-loading-screen" class="app-loading-screen hidden" role="status" aria-live="polite">
+    <div class="app-loading-card">
+      <div class="app-loading-spinner"></div>
+      <strong id="app-loading-message">Memuat aplikasi...</strong>
+      <small>SPPL MILL sedang menyiapkan sesi dan data sesuai hak akses.</small>
+    </div>
+  </div>
 
   <!-- ================= 1. LAYAR LOGIN (SINGLE-DEVICE SESSION) ================= -->
   <section id="login-screen" class="login-wrapper">
@@ -29,7 +39,7 @@
       <form id="login-form">
         <div class="form-group">
           <label for="login-userid">User ID</label>
-          <input type="text" id="login-userid" placeholder="Contoh: K10_MDP1 / K10_L0_P1" required autocomplete="username" />
+          <input type="text" id="login-userid" placeholder="Contoh: K10_MDP1 / K13_ASP2" required autocomplete="username" />
         </div>
         <div class="form-group">
           <label for="login-password">Password</label>
@@ -66,7 +76,7 @@
         </div>
 
         <div class="topbar-actions">
-          <button class="icon-btn" title="Sinkronkan Master Karyawan & User dari Google Sheets" onclick="syncFromGoogleSheets(true)">
+          <button class="icon-btn" data-permission-toggle="admin.sheets.sync" data-action="refresh-all-system" title="Refresh Semua Data: Users, Data_Master, Hak Akses dan Transaksi" onclick="refreshAllSystemData(true)">
             🔄
           </button>
 
@@ -221,28 +231,36 @@
             <p>Rekap gabungan Rencana vs. Realisasi berdasarkan <strong>Tanggal Rencana Lembur</strong> &amp; ekspor HRMS</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <div class="payroll-admin-txt-only hidden" style="display:inline-flex;align-items:center;gap:6px;background:#f1f5f9;padding:4px 8px;border-radius:6px;border:1px solid #cbd5e1;">
+            <div class="approved-txt-export-controls hidden" style="display:inline-flex;align-items:center;gap:6px;background:#f1f5f9;padding:4px 8px;border-radius:6px;border:1px solid #cbd5e1;">
               <label for="txt-backup-code" style="font-size:0.78rem;font-weight:600;color:#334155;">Kode TXT:</label>
               <input type="text" id="txt-backup-code" value="999" maxlength="3" inputmode="numeric" style="width:46px;text-align:center;font-weight:700;padding:3px;" title="3 digit kode cadangan HRMS (default 999)" />
-              <button id="btn-export-txt-rencana" type="button" class="btn btn-sm btn-primary">📄 Export txt Rencana</button>
-              <button id="btn-export-txt-realisasi" type="button" class="btn btn-sm btn-secondary">📄 Export txt Realisasi</button>
+              <button id="btn-export-txt" type="button" class="btn btn-sm btn-primary hidden">📄 Export TXT</button>
             </div>
             <button id="btn-export-pdf" class="btn btn-danger hidden">🖨️ Export PDF (Per Tanggal &amp; Dept)</button>
-            <button id="btn-export-excel" class="btn btn-success">📥 Download Excel (.xlsx)</button>
+            <button id="btn-export-hrms" type="button" class="btn btn-warning hidden">📊 Export HRMS</button>
+            <button id="btn-export-excel" class="btn btn-success hidden">📥 Download Excel (.xlsx)</button>
           </div>
         </div>
 
-        <div class="filter-bar">
-          <label for="filter-approved-date"><strong>Tanggal Lembur:</strong></label>
-          <input type="date" id="filter-approved-date" />
-          <select id="filter-approved-mill">
+        <div class="filter-bar approved-filter-bar">
+          <div class="approved-date-range">
+            <div class="approved-date-field">
+              <label for="filter-approved-date-from"><strong>Tanggal Awal</strong></label>
+              <input type="date" id="filter-approved-date-from" aria-label="Tanggal Awal Approved SPPL" />
+            </div>
+            <div class="approved-date-field">
+              <label for="filter-approved-date-to"><strong>Tanggal Akhir</strong></label>
+              <input type="date" id="filter-approved-date-to" aria-label="Tanggal Akhir Approved SPPL" />
+            </div>
+          </div>
+          <select id="filter-approved-mill" aria-label="Filter Mill">
             <option value="ALL">Semua Mill (Sesuai Hak Akses)</option>
           </select>
-          <select id="filter-approved-dept">
+          <select id="filter-approved-dept" aria-label="Filter Department">
             <option value="ALL">Semua Departemen</option>
           </select>
           <button class="btn btn-primary" onclick="renderApprovedTable()">Tampilkan Data</button>
-          <button class="btn btn-secondary" onclick="document.getElementById('filter-approved-date').value=''; renderApprovedTable();">Semua Tanggal</button>
+          <button class="btn btn-secondary" onclick="clearApprovedDateRange()">Semua Tanggal</button>
         </div>
 
         <div class="table-responsive">
@@ -306,29 +324,39 @@
           <button class="btn btn-secondary" onclick="document.getElementById('filter-sakit-date').value=''; renderSakitItdDashboard();">Semua Tanggal</button>
         </div>
 
-        <div class="panel-box">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
-            <h3 style="margin:0;font-size:1.02rem;">Daftar Karyawan Sakit (S), ITD, Cuti (CT) &amp; Mangkir (M / SP) Lintas Departemen</h3>
-            <div id="sakit-itd-kpi" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+        <div id="sakit-itd-kpi" class="sakit-kpi-strip"></div>
+
+        <section class="panel-box sakit-attachment-panel" id="sakit-missing-panel">
+          <div class="sakit-section-heading">
+            <div><h3>Belum Ada Lampiran</h3><p>Dokumen yang belum dilengkapi tetap berada di daftar ini sampai Personalia mengunggah lampiran.</p></div>
+            <span class="sakit-count-pill missing" id="sakit-missing-count">0 dokumen</span>
           </div>
-          <div class="table-responsive">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Tanggal</th>
-                  <th>Mill &amp; Dept</th>
-                  <th>NIK &amp; Nama Karyawan</th>
-                  <th>Kategori</th>
-                  <th>Keterangan</th>
-                  <th>Lampiran Bukti (Surat Dokter / Form / SP)</th>
-                  <th>Status Approval KTU</th>
-                  <th>Aksi Personalia / KTU</th>
-                </tr>
-              </thead>
-              <tbody id="sakit-itd-tbody"></tbody>
-            </table>
+          <div class="table-responsive"><table class="data-table sakit-list-table">
+            <thead><tr><th>Tanggal</th><th>Mill &amp; Dept</th><th>NIK &amp; Nama Karyawan</th><th>Kategori</th><th>Keterangan</th><th>Status Lampiran</th><th>Status KTU</th><th>Aksi</th></tr></thead>
+            <tbody id="sakit-itd-missing-tbody"></tbody>
+          </table></div>
+        </section>
+
+        <section class="panel-box sakit-attachment-panel" id="sakit-attached-panel">
+          <div class="sakit-section-heading">
+            <div><h3>Sudah Ada Lampiran</h3><p>Dokumen yang sudah diunggah menunggu pemeriksaan KTU atau siap diarsipkan untuk Closing.</p></div>
+            <span class="sakit-count-pill attached" id="sakit-attached-count">0 dokumen</span>
           </div>
-        </div>
+          <div id="sakit-bulk-download-panel" class="sakit-bulk-download-panel hidden">
+            <div class="sakit-bulk-copy"><strong>Download Massal Lampiran — Khusus Kerani Personalia</strong><span>Pilih satu periode bulanan. Semua lampiran pada Mill dalam wilayah Personalia akan dikemas menjadi satu file ZIP.</span></div>
+            <div class="sakit-bulk-controls">
+              <div class="form-group"><label for="sakit-bulk-date-from">Tanggal Awal</label><input type="date" id="sakit-bulk-date-from" /></div>
+              <div class="form-group"><label for="sakit-bulk-date-to">Tanggal Akhir</label><input type="date" id="sakit-bulk-date-to" /></div>
+              <button type="button" class="btn btn-primary" id="btn-sakit-bulk-download" onclick="downloadSakitAttachmentsBulk()">⬇️ Download Semua Lampiran (ZIP)</button>
+            </div>
+            <small class="sakit-file-limit-note">Batas setiap file saat upload: maksimal 2,5 MB. File yang belum memiliki lampiran tidak dimasukkan ke ZIP.</small>
+            <div id="sakit-bulk-download-status" class="sakit-bulk-status" aria-live="polite"></div>
+          </div>
+          <div class="table-responsive"><table class="data-table sakit-list-table">
+            <thead><tr><th>Tanggal</th><th>Mill &amp; Dept</th><th>NIK &amp; Nama Karyawan</th><th>Kategori</th><th>Keterangan</th><th>Lampiran Bukti</th><th>Status KTU</th><th>Aksi</th></tr></thead>
+            <tbody id="sakit-itd-attached-tbody"></tbody>
+          </table></div>
+        </section>
       </section>
 
       <!-- ================= VIEW D: KELOLA DATA MASTER KARYAWAN (PERSONALIA & ADMIN) ================= -->
@@ -340,7 +368,7 @@
           </div>
         </div>
 
-        <div class="panel-box" style="margin-bottom:18px;">
+        <div class="panel-box" data-permission-panel="master.add" style="margin-bottom:18px;">
           <h3 style="margin-bottom:12px;">+ Input Karyawan Baru ke Data_Master</h3>
           <form id="form-add-karyawan">
             <div class="form-row">
@@ -409,7 +437,7 @@
         </div>
 
         <!-- KOTAK MUTASI KARYAWAN LINTAS MILL -->
-        <div class="panel-box" style="margin-bottom:18px; border-left: 4px solid #2563eb;">
+        <div class="panel-box" data-permission-panel="master.mutasi_request" style="margin-bottom:18px; border-left: 4px solid #2563eb;">
           <h3 style="margin-bottom:6px;">🔄 Mutasi Karyawan (Pindah Mill / Department — NIK Asli Tetap)</h3>
           <p class="text-muted" style="font-size:0.82rem;margin-bottom:12px;">Jika Kerani Personalia memutasi karyawan dari luar wilayah Mill-nya, pengajuan akan masuk ke antrean Approval <strong>Payroll / Admin</strong> terlebih dahulu.</p>
           <form id="form-mutasi-karyawan">
@@ -423,16 +451,6 @@
                 <select id="mutasi-select-nik" required>
                   <option value="">-- Ketik nama karyawan dahulu --</option>
                 </select>
-              </div>
-              <div class="form-group">
-                <label>Jabatan Saat Ini</label>
-                <input
-  type="text"
-  id="mutasi-asal-info"
-  readonly
-  placeholder="Jabatan otomatis terisi saat NIK dipilih"
-  style="background:#f1f5f9;"
-/>
               </div>
             </div>
 
@@ -519,8 +537,46 @@
           </div>
         </div>
 
+        <section id="period-closing-panel" class="panel-box period-closing-panel hidden" style="grid-column:1/-1;border-left:4px solid #0f766e;">
+          <div class="closing-heading"><div><h3>📦 Closing Periode Payroll &amp; Arsip Approval</h3><p>Setiap akun Payroll mengekspor satu periode kalender penuh setelah seluruh Rencana dan Realisasi terkait berstatus final. Super Admin memantau penyelesaian semua Payroll.</p></div><span class="closing-role-pill">PAYROLL / SUPER ADMIN</span></div>
+          <div class="closing-warning-note"><strong>Aturan Closing:</strong> Periode harus tanggal 1 sampai tanggal terakhir bulan yang sama. Semua Rencana wajib Approved MM dan setiap Realisasi terkait wajib Approved Final. Data Master tidak pernah ikut dihapus.</div>
+          <div class="closing-period-toolbar">
+            <div class="form-group"><label for="closing-date-from">Periode Mulai</label><input type="date" id="closing-date-from" /></div>
+            <div class="form-group"><label for="closing-date-to">Periode Akhir</label><input type="date" id="closing-date-to" /></div>
+            <button type="button" class="btn btn-secondary" id="btn-closing-check" onclick="checkPayrollClosingPeriod()">🔎 Periksa Kelengkapan</button>
+            <button type="button" class="btn btn-primary" id="btn-closing-export" onclick="exportPayrollClosingExcel()">📊 Download Excel Closing</button>
+            <button type="button" class="btn btn-warning" id="btn-force-closing-period" onclick="forceNextClosingPeriodForTest()" title="Hanya untuk uji coba Admin/Super Admin; tidak mengarsipkan atau menghapus data">⏭️ Pindah Periode Paksa +1 Bulan (Uji Coba)</button>
+          </div>
+          <div id="closing-own-summary" class="closing-summary-card" aria-live="polite">Pilih periode bulanan lalu periksa kelengkapan.</div>
+          <small class="closing-locked-note">Catatan: Excel Closing diunduh ke folder Download perangkat Payroll. Arsip internal terpusat dan Final Closing yang menghapus data aktif belum dinyalakan pada paket ini; data tidak akan dihapus oleh tombol ekspor.</small>
+          <div id="closing-personalia-payroll-area" class="closing-admin-area hidden" style="margin-top:14px;">
+            <div class="closing-section-heading"><h4>📦 Closing Arsip Personalia — Verifikasi Payroll</h4><button type="button" class="btn btn-sm btn-secondary" onclick="renderPeriodClosingPanel()">🔄 Segarkan</button></div>
+            <p class="closing-locked-note">Personalia menyiapkan ZIP lampiran. Payroll memeriksa hasil per Mill lalu menandai OKE. Hanya Mill yang sudah OKE oleh Payroll yang akan ditampilkan pada monitoring Admin/Super Admin.</p>
+            <div class="table-responsive"><table class="data-table closing-status-table">
+              <thead><tr><th>Mill</th><th>Jumlah Lampiran</th><th>Status ZIP Personalia</th><th>Verifikasi Payroll</th><th>Diunduh Oleh</th><th>Aksi Payroll</th></tr></thead>
+              <tbody id="closing-personalia-payroll-tbody"></tbody>
+            </table></div>
+          </div>
+          <div id="closing-payroll-admin-area" class="closing-admin-area hidden">
+            <div class="closing-section-heading"><h4>Status seluruh akun Payroll</h4><button type="button" class="btn btn-sm btn-secondary" onclick="renderPeriodClosingPanel()">🔄 Segarkan</button></div>
+            <div class="table-responsive"><table class="data-table closing-status-table">
+              <thead><tr><th>User Payroll</th><th>Wilayah</th><th>Rencana</th><th>Realisasi Final</th><th>Status Closing</th><th>Waktu Ekspor</th></tr></thead>
+              <tbody id="closing-payroll-status-tbody"></tbody>
+            </table></div>
+            <div class="closing-section-heading" style="margin-top:16px;"><h4>✅ ZIP Personalia yang Sudah OKE oleh Payroll</h4></div>
+            <p class="closing-locked-note">Daftar ini hanya menampilkan Mill yang telah diperiksa dan disetujui OKE oleh Payroll.</p>
+            <div class="table-responsive"><table class="data-table closing-status-table">
+              <thead><tr><th>Mill</th><th>Jumlah File</th><th>Status</th><th>Diunduh Oleh</th><th>Disetujui Oleh</th><th>Waktu OKE</th></tr></thead>
+              <tbody id="closing-personalia-status-tbody"></tbody>
+            </table></div>
+            <div id="closing-finalize-status" class="closing-finalize-status"></div>
+            <button type="button" class="btn btn-danger" id="btn-finalize-period-closing" disabled title="Aktif setelah backend arsip internal dan verifikasi keamanan dipasang">🔒 Final Closing &amp; Bersihkan Periode — Menunggu Arsip Internal</button>
+            <small class="closing-locked-note">Final Closing belum diaktifkan pada paket ini. Penghapusan transaksi hanya boleh dilakukan setelah backend arsip internal menyimpan dan memverifikasi seluruh data serta Firebase Rules membatasi aksesnya. Ini mencegah data hilang tanpa arsip.</small>
+          </div>
+        </section>
+
         <div class="admin-grid">
-          <div class="panel-box" style="grid-column:1/-1;border-left:4px solid #0284c7;">
+          <div class="panel-box" data-permission-panel="mutasi.view" style="grid-column:1/-1;border-left:4px solid #0284c7;">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
               <h3 style="margin:0;">🔄 Approval Pengajuan Mutasi Karyawan Lintas Wilayah (Payroll / Admin)</h3>
               <button type="button" class="btn btn-sm btn-secondary" onclick="refreshAllData()">🔄 Segarkan Daftar Mutasi</button>
@@ -544,24 +600,24 @@
             </div>
           </div>
 
-          <div class="panel-box admin-only hidden">
+          <div id="admin-sync-panel" class="panel-box hidden">
             <h3>1. Sinkronisasi Google Sheets &amp; Import Excel</h3>
-            <p class="text-muted">Setiap perubahan karyawan atau password user otomatis tersinkron ke Google Sheets.</p>
+            <p class="text-muted">Data Users dan Data_Master diperbarui saat Admin menjalankan Refresh Semua Data. Login tidak lagi memicu sinkronisasi Google Sheets otomatis.</p>
             <div style="margin-bottom:14px;">
-              <button type="button" class="btn btn-primary" onclick="syncFromGoogleSheets(true)">🔄 Tarik Pembaruan Data_Master &amp; Users dari Google Sheets</button>
+              <button type="button" class="btn btn-primary" data-permission-toggle="admin.sheets.sync" data-action="refresh-all-system" onclick="refreshAllSystemData(true)">🔄 Refresh Semua Data (Google Sheets + Firebase)</button>
             </div>
             <hr style="margin:12px 0;" />
-            <div class="form-group">
+            <div class="form-group" data-permission-panel="admin.import.users">
               <label>Import Manual File Users (.xlsx / .csv)</label>
               <input type="file" id="import-users-file" accept=".csv,.xlsx,.xls" />
             </div>
-            <div class="form-group">
+            <div class="form-group" data-permission-panel="admin.import.master">
               <label>Import Manual File Data_Master Karyawan (.xlsx / .csv)</label>
               <input type="file" id="import-karyawan-file" accept=".csv,.xlsx,.xls" />
             </div>
           </div>
 
-          <div class="panel-box admin-only hidden" style="border-color:#fecaca;background:#fffafa;">
+          <div class="panel-box hidden" data-permission-panel="admin.trial.purge" style="border-color:#fecaca;background:#fffafa;">
             <h3 style="color:#991b1b;">2. Hapus Data Transaksi Trial (Sebelum Go-Live)</h3>
             <p class="text-muted">Gunakan tombol di bawah untuk mengosongkan seluruh pengajuan Rencana, Realisasi, Approved SPPL, Dokumen Sakit/ITD, dan Mutasi hasil uji coba.</p>
             <div style="display:flex;flex-direction:column;gap:10px;margin-top:12px;">
@@ -569,7 +625,7 @@
             </div>
           </div>
 <!-- PANEL BARU: BUAT AKUN USER & HAK AKSES WILAYAH (ADMIN & PAYROLL) -->
-          <div class="panel-box" style="grid-column:1/-1; border-left: 4px solid #198754;">
+          <div class="panel-box" data-permission-panel="admin.users.create" style="grid-column:1/-1; border-left: 4px solid #198754;">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
               <h3 style="margin:0;">➕ Buat Akun User ID &amp; Hak Akses Wilayah</h3>
               <span class="badge" style="background:#e9f7ef;color:#198754;padding:4px 10px;border-radius:12px;font-size:12px;">Akses Admin &amp; Payroll</span>
@@ -586,13 +642,14 @@
               </div>
               <div class="form-group" style="margin:0;">
                 <label for="new-user-pass" style="font-weight:600;font-size:13px;">Password <span style="color:#dc3545;">*</span></label>
-                <input type="text" id="new-user-pass" class="form-control" placeholder="Password awal" required>
+                <input type="password" id="new-user-pass" class="form-control" placeholder="Password awal" autocomplete="new-password" required>
               </div>
               <div class="form-group" style="margin:0;">
                 <label for="new-user-role" style="font-weight:600;font-size:13px;">Role Sistem <span style="color:#dc3545;">*</span></label>
                 <select id="new-user-role" class="form-control" required>
-                  <option value="PJ">PJ (Kerani Personalia / Mandor / Kepala Lab)</option>
-                  <option value="Askep">Askep</option>
+                  <option value="PJ">PJ (Kerani Personalia / Mandor / PJ Department)</option>
+                  <option value="Asisten">Asisten Department</option>
+                  <option value="Askep">Askep (Final Approval alternatif Manager Mill)</option>
                   <option value="KTU">KTU</option>
                   <option value="MM">MM (Mill Manager)</option>
                   <option value="Payroll">Payroll</option>
@@ -601,7 +658,26 @@
               </div>
               <div class="form-group" style="margin:0;">
                 <label for="new-user-jabatan" style="font-weight:600;font-size:13px;">Jabatan Tampilan <span style="color:#dc3545;">*</span></label>
-                <input type="text" id="new-user-jabatan" class="form-control" placeholder="Contoh: Kerani Personalia" required>
+                <input type="text" id="new-user-jabatan" list="list-jabatan-spesifik" class="form-control" placeholder="Pilih atau ketik jabatan spesifik" required>
+                <datalist id="list-jabatan-spesifik">
+                  <option value="Kerani Personalia / KR-Personalia"></option>
+                  <option value="Mandor Proses 1"></option>
+                  <option value="Mandor Proses 2"></option>
+                  <option value="Mandor KCP"></option>
+                  <option value="Mandor Bengkel"></option>
+                  <option value="Sortasi"></option>
+                  <option value="Danru"></option>
+                  <option value="KA-Lab"></option>
+                  <option value="Asisten Proses 1"></option>
+                  <option value="Asisten Proses 2"></option>
+                  <option value="Asisten KCP"></option>
+                  <option value="Asisten Sortasi"></option>
+                  <option value="Asisten Bengkel"></option>
+                  <option value="KTU"></option>
+                  <option value="Askep"></option>
+                  <option value="Mill Manager"></option>
+                  <option value="Staff Payroll"></option>
+                </datalist>
               </div>
               <div class="form-group" style="margin:0;">
                 <label for="new-user-mill" style="font-weight:600;font-size:13px;">Wilayah Mill <span style="color:#dc3545;">*</span></label>
@@ -622,12 +698,45 @@
               </div>
             </form>
           </div>
-          <div class="panel-box" style="grid-column:1/-1;">
+
+          <!-- MANAJEMEN HAK AKSES: KHUSUS SUPER ADMIN -->
+          <section id="access-management-panel" class="panel-box access-management-panel superadmin-only hidden" style="grid-column:1/-1;border-left:4px solid #7c3aed;">
+            <div class="access-panel-heading">
+              <div>
+                <h3 style="margin:0;">🛡️ Manajemen Hak Akses Pengguna</h3>
+                <p class="text-muted" style="margin-top:5px;">Atur Dashboard dan setiap fungsi untuk masing-masing User ID. Pilih Terapkan Rekomendasi Role, sesuaikan checkbox, lalu Simpan. Izin baru aktif setelah disimpan.</p>
+              </div>
+              <span class="access-superadmin-pill">SUPER ADMIN</span>
+            </div>
+            <div class="access-warning-note">
+              <strong>Mode tahap pengembangan:</strong> izin di bawah ini mengatur tampilan dan pemeriksaan fungsi di aplikasi. Penguncian database Firebase dan autentikasi server akan diaktifkan pada tahap keamanan final.
+            </div>
+            <div class="access-user-toolbar">
+              <div class="form-group">
+                <label for="access-user-select">Pilih User ID</label>
+                <select id="access-user-select" class="form-control"><option value="">Memuat akun...</option></select>
+              </div>
+              <div class="access-selected-summary" id="access-user-summary">Pilih akun untuk mengatur akses.</div>
+            </div>
+            <div class="access-action-toolbar">
+              <button type="button" id="btn-access-apply-role" class="btn btn-secondary">✨ Terapkan Rekomendasi Role</button>
+              <button type="button" id="btn-access-clear" class="btn btn-danger">Reset Izin User Ini</button>
+              <button type="button" id="btn-access-save" class="btn btn-primary">💾 Simpan Hak Akses</button>
+            </div>
+            <div id="access-permission-matrix" class="access-permission-matrix">
+              <div class="access-empty-state">Pilih User ID untuk menampilkan daftar izin.</div>
+            </div>
+          </section>
+          <div class="panel-box" data-permission-panel="admin.sessions.view" style="grid-column:1/-1;">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
               <h3 style="margin:0;">Monitor Seluruh Akun User &amp; Perangkat Aktif (Kick Sesi)</h3>
               <button type="button" class="btn btn-sm btn-secondary" onclick="refreshAllData()">🔄 Segarkan Status Online</button>
             </div>
-            <p class="text-muted" style="margin-bottom:10px;">Akun <strong>Payroll</strong> &amp; <strong>Admin</strong> dapat mengeluarkan (<strong>Kick Sesi</strong>) siapa saja yang sedang login di perangkat lain agar bisa masuk kembali.</p>
+            <p class="text-muted" style="margin-bottom:10px;">Menu ini hanya tersedia untuk Payroll, Admin, dan Super Admin. Payroll dapat melihat password akun operasional; Admin dapat melihat password akun selain Super Admin; Super Admin dapat melihat seluruh password. Tombol Nonaktifkan akan mencabut sesi aktif dan memblokir login sampai akun diaktifkan kembali.</p>
+            <div class="monitor-toolbar">
+              <label for="admin-users-monitor-search">Cari akun berdasarkan User ID, nama, role, Mill, Department, atau Device ID</label>
+              <input type="search" id="admin-users-monitor-search" class="monitor-search-input" placeholder="Contoh: K10_ASK, K14, Payroll, PROSES 1..." oninput="filterAdminUsersMonitor()" autocomplete="off">
+            </div>
             <div class="table-responsive">
               <table class="data-table">
                 <thead>
@@ -636,7 +745,7 @@
                     <th>Nama Lengkap</th>
                     <th>Role / Jabatan</th>
                     <th>Wilayah (Mill / Dept)</th>
-                    <th>Password Saat Ini</th>
+                    <th>Password</th>
                     <th>Status Login &amp; Device ID</th>
                     <th>Aksi Admin / Payroll</th>
                   </tr>
@@ -645,6 +754,15 @@
               </table>
             </div>
           </div>
+        </div>
+      </section>
+      <section id="view-no-access" class="view-section hidden">
+        <div class="no-access-card">
+          <div class="no-access-icon">🔒</div>
+          <h2>Akses Dashboard Belum Diberikan</h2>
+          <p>Hak akses untuk akun Anda belum dapat digunakan. Silakan periksa keterangan berikut atau hubungi Super Admin.</p>
+          <p id="no-access-diagnostic" class="no-access-diagnostic hidden"></p>
+          <button type="button" class="btn btn-secondary" onclick="document.getElementById('btn-logout')?.click()">Keluar</button>
         </div>
       </section>
     </main>
@@ -881,6 +999,7 @@
         <div class="form-group">
           <label id="upload-sakit-file-label">Pilih File Bukti Dokumen (Gambar JPG/PNG atau PDF) *</label>
           <input type="file" id="upload-sakit-file" accept="image/*,.pdf" required />
+          <small class="sakit-file-limit-note">Format: JPG, PNG, WEBP atau PDF. Ukuran maksimal 2,5 MB per file.</small>
         </div>
         <div class="form-group">
           <label>Catatan Tambahan Personalia (Opsional)</label>
@@ -891,6 +1010,42 @@
           <button type="submit" class="btn btn-primary">📤 Upload &amp; Kirim ke KTU</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL EXPORT HRMS (.XLS EXCEL 97-2003) ================= -->
+  <div id="modal-export-txt" class="modal hidden">
+    <div class="modal-content" style="max-width:430px;">
+      <div class="modal-header">
+        <h3>📄 Pilih Jenis Export TXT</h3>
+        <button type="button" class="btn-close" onclick="closeModal('modal-export-txt')">&times;</button>
+      </div>
+      <p class="text-muted" style="margin:0 0 14px;">Pilih data Approved Final yang akan diekspor. Filter tanggal, Mill dan Department mengikuti halaman Approved SPPL.</p>
+      <div class="access-txt-options">
+        <button type="button" id="btn-export-txt-rencana" class="btn btn-primary">Export Rencana</button>
+        <button type="button" id="btn-export-txt-realisasi" class="btn btn-secondary">Export Realisasi</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-export-hrms" class="modal hidden">
+    <div class="modal-content" style="max-width:520px;">
+      <div class="modal-header">
+        <div>
+          <h3>📊 Export HRMS</h3>
+          <p class="text-muted" style="margin-top:4px;">Format Microsoft Excel 97–2003 Worksheet (.xls)</p>
+        </div>
+        <button type="button" class="btn-close" onclick="closeModal('modal-export-hrms')">&times;</button>
+      </div>
+      <div class="hrms-export-options">
+        <button id="btn-hrms-export-rencana" type="button" class="btn btn-primary">📄 Export Rencana Final</button>
+        <button id="btn-hrms-export-realisasi" type="button" class="btn btn-primary">📄 Export Realisasi Final</button>
+        <button id="btn-hrms-export-keduanya" type="button" class="btn btn-success">📊 Export Keduanya</button>
+      </div>
+      <p class="text-muted" style="margin-top:12px;line-height:1.5;">Data mengikuti filter tanggal, Mill, dan departemen pada halaman Approved SPPL. Dokumen dan baris berstatus Rejected tidak akan disertakan. Pilihan Keduanya hanya mengambil karyawan yang Rencana dan Realisasinya sama-sama final.</p>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="closeModal('modal-export-hrms')">Tutup</button>
+      </div>
     </div>
   </div>
 
@@ -924,6 +1079,10 @@
     });
 
     window.switchView = function (target) {
+      if (typeof window.canOpenSpplView === "function" && !window.canOpenSpplView(target)) {
+        alert("Akses ditolak. Dashboard ini belum diberikan oleh Super Admin.");
+        return;
+      }
       document.querySelectorAll(".c-nav-item").forEach((b) => b.classList.remove("active"));
       document.querySelectorAll(`[data-view="${target}"]`).forEach((b) => b.classList.add("active"));
       document.querySelectorAll(".view-section").forEach((sec) => sec.classList.add("hidden"));
