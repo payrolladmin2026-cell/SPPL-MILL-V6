@@ -418,6 +418,7 @@ let accessControlReady = false;
 let accessUiInitialized = false;
 let activeSessionUnsubscribe = null;
 let activeConnectionUnsubscribe = null;
+let notificationUnsubscribers = [];
 let idleMonitorInterval = null;
 let currentSessionId = null;
 let lastActivityAt = 0;
@@ -1619,6 +1620,7 @@ function persistCurrentSessionUser() {
   localStorage.setItem("sppl_v6_user", JSON.stringify(safeUser));
 }
 function clearUserScopedState() {
+  stopRealtimeNotificationSync();
   stopActiveSessionGuard();
   stopAdminSessionMonitor();
   currentUser = null;
@@ -2035,6 +2037,7 @@ async function initDashboard() {
 
     showAppLoading("Memuat data sesuai hak akses...");
     await refreshAllData();
+    startRealtimeNotificationSync();
     renderPeriodClosingPanel();
 
     const firstView = getFirstAccessibleView();
@@ -2093,6 +2096,45 @@ async function loadMasterEmployees() {
     populateMutasiPositionsDropdown();
     populateNewEmployeePositionsDatalist();
   }
+}
+
+// Listener realtime khusus notifikasi Rencana/Realisasi. Listener dibatasi ke Mill
+// yang boleh dibaca akun dan dihentikan saat logout/pergantian sesi.
+function stopRealtimeNotificationSync() {
+  notificationUnsubscribers.forEach(unsubscribe => { try { unsubscribe(); } catch (_) {} });
+  notificationUnsubscribers = [];
+}
+
+function startRealtimeNotificationSync() {
+  stopRealtimeNotificationSync();
+  if (!currentUser || !accessControlReady) return;
+
+  const attachNode = (nodeName, setter, permissionKey) => {
+    if (!hasPermission(permissionKey)) return;
+    const mills = parseAllowedMills(currentUser.Mill_Code);
+    const targets = mills.includes("ALL") || isSuperAdmin()
+      ? [ref(db, nodeName)]
+      : mills.map(mill => query(ref(db, nodeName), orderByChild("Mill_Code"), equalTo(mill)));
+    const snapshotsByTarget = new Map();
+    targets.forEach((target, index) => {
+      const unsubscribe = onValue(target, snapshot => {
+        const value = snapshot.exists() ? (snapshot.val() || {}) : {};
+        snapshotsByTarget.set(index, value);
+        const combined = {};
+        snapshotsByTarget.forEach(part => Object.assign(combined, part));
+        setter(Object.values(combined));
+        updateNotifPanel();
+        // Segarkan komponen yang terkait tanpa memuat ulang seluruh aplikasi.
+        if (nodeName === "Rencana_Lembur" && document.getElementById("rencana-dashboard-tbody")) {
+          renderRencanaList();
+        }
+      }, error => console.warn(`Listener notifikasi ${nodeName} gagal:`, error));
+      notificationUnsubscribers.push(unsubscribe);
+    });
+  };
+
+  attachNode("Rencana_Lembur", rows => { allRencana = rows; }, "rencana.view");
+  attachNode("Realisasi_Lembur", rows => { allRealisasi = rows; }, "realisasi.view");
 }
 
 window.refreshAllData = async function () {
@@ -2184,6 +2226,9 @@ function updateNotifPanel() {
       : status === "Pending KTU" ? "ktu"
       : status === "Pending MM" ? "final" : "";
     if (!stage) return false;
+    const needsAsisten = requiresAsistenStep(item.Department);
+    if (status === "Pending Asisten" && !needsAsisten) return false;
+    if (status === "Pending KTU" && needsAsisten && !item.Approved_Asisten_By) return false;
     return hasPermission(`${moduleKey}.approve_${stage}`, { mill: item.Mill_Code, department: item.Department });
   };
 
@@ -2192,7 +2237,7 @@ function updateNotifPanel() {
     if (!canAccessMill(currentUser, r.Mill_Code) || !canAccessDept(currentUser, r.Department)) return;
     const sortTime = r.Updated_At || r.Created_At || "";
 
-    if (r.Created_By === currentUser.User_ID && hasPermission("realisasi.create", { mill: r.Mill_Code, department: r.Department })) {
+    if (r.Created_By === currentUser.User_ID && (hasPermission("rencana.edit", { mill: r.Mill_Code, department: r.Department }) || hasPermission("realisasi.create", { mill: r.Mill_Code, department: r.Department }))) {
       const hasRealisasi = allRealisasi.some(rea => rea.ID_Rencana === r.ID_Rencana && !String(rea.Status_Realisasi || "").startsWith("Rejected"));
       if (r.Status_Rencana === "Approved MM" && !hasRealisasi) {
         notifItems.push({ sortTime, type: "RENCANA", id: r.ID_Rencana, final: false,
