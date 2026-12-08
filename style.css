@@ -2162,3 +2162,48 @@ input:read-only { background: #f8fafc; color: var(--muted); }
     flex-basis: 100% !important;
   }
 }
+
+
+/* SPPL Connection Monitor + idle timeout warning */
+.connection-monitor-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(140px, 1fr));
+  gap: 10px;
+  margin: 12px 0 16px;
+}
+.connection-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 12px;
+  background: #fff;
+}
+.connection-summary-card strong { font-size: 1.45rem; line-height: 1.2; color: #0f172a; }
+.connection-summary-card span { font-size: .76rem; color: #64748b; }
+.connection-summary-card.is-online strong { color: #15803d; }
+.connection-summary-card.is-stale strong { color: #b45309; }
+.idle-warning-card {
+  width: min(420px, calc(100vw - 32px));
+  padding: 26px 24px;
+  text-align: center;
+  border-radius: 18px;
+}
+.idle-warning-icon { font-size: 2.2rem; margin-bottom: 8px; }
+.idle-warning-card h3 { margin: 0 0 10px; color: #0f172a; }
+.idle-warning-card p { color: #64748b; line-height: 1.5; }
+.idle-warning-countdown {
+  margin: 14px auto;
+  font-size: 2.4rem;
+  line-height: 1.2;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #b45309;
+}
+.idle-warning-note { font-size: .82rem; }
+.idle-warning-card .btn { min-width: 190px; margin-top: 8px; }
+@media(max-width:600px) {
+  .connection-monitor-summary { grid-template-columns: 1fr; }
+  .connection-summary-card { padding: 10px 12px; }
+}
