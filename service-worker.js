@@ -1,5 +1,5 @@
 // === EDIT MARKER: Ubah v3 ke v4, v5, dst. setiap kali update kode ===
-const CACHE_NAME = 'sppl-mill-v7-cache-v24-realtime-notifications';
+const CACHE_NAME = 'sppl-mill-v7-cache-v25-additional-kcp-bulk';
 
 const ASSETS_TO_CACHE = [
   './',
