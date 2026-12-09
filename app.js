@@ -4005,7 +4005,7 @@ window.openDetailModal = async function (type, docId) {
         : "";
 
       const rowActionCol = (canApproveCurrentStage || canRejectCurrentStage) ? `
-        <td style="white-space:nowrap;">
+        <td class="approval-row-actions-cell" style="white-space:nowrap;">
           <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
             ${zeroCheckboxHtml}
             ${canApproveCurrentStage ? `<button type="button" class="btn btn-sm btn-success" onclick="setDetailRowDecision(${i}, 'Approved')">✅ Approve</button>` : ""}
@@ -4013,7 +4013,21 @@ window.openDetailModal = async function (type, docId) {
           </div>
           <div style="margin-top:4px;"><span class="role-pill" style="${rowBadgeStyle}">${rowStatus}</span></div>
         </td>
-      ` : `<td><span class="role-pill" style="${rowBadgeStyle}">${rowStatus}</span></td>`;
+      ` : `<td class="approval-row-actions-cell"><span class="role-pill" style="${rowBadgeStyle}">${rowStatus}</span></td>`;
+
+      const additionalStart = String(d.Addtitional_Mulai || "00:00");
+      const additionalEnd = String(d.Addtitional_Selesai || "00:00");
+      const isLemburRow = String(d.Status_Kerja || "LEMBUR").toUpperCase() === "LEMBUR";
+      const additionalTimeHtml = isEditable && isLemburRow
+        ? `<div class="approval-additional-time-fields">
+             <label>Mulai
+               <input type="text" inputmode="numeric" maxlength="5" placeholder="__:__" value="${escapeHtml(additionalStart)}" onfocus="this.select()" oninput="handleQuickTimeMask(this)" onblur="updateDetailEditAdditionalTime(${i}, 'Addtitional_Mulai', this)" />
+             </label>
+             <label>Selesai
+               <input type="text" inputmode="numeric" maxlength="5" placeholder="__:__" value="${escapeHtml(additionalEnd)}" onfocus="this.select()" oninput="handleQuickTimeMask(this)" onblur="updateDetailEditAdditionalTime(${i}, 'Addtitional_Selesai', this)" />
+             </label>
+           </div>`
+        : (isLemburRow ? `<span>${escapeHtml(additionalStart)} – ${escapeHtml(additionalEnd)}</span>` : `<span class="text-muted">-</span>`);
 
       return `
         <tr style="${rowStatus === "Rejected" ? "background:#fff1f2;" : (rowStatus === "Pending" && isApproverAbovePj ? "background:#fffbeb;" : "")}">
@@ -4024,8 +4038,8 @@ window.openDetailModal = async function (type, docId) {
           <td>${isEditable ? `<input type="text" inputmode="numeric" maxlength="5" style="width:76px;text-align:center;" value="${d[startField]}" oninput="handleQuickTimeMask(this)" onblur="updateDetailEditTime(${i}, '${startField}', '${endField}', '${totalField}', this)" />` : d[startField]}</td>
           <td>${isEditable ? `<input type="text" inputmode="numeric" maxlength="5" style="width:76px;text-align:center;" value="${d[endField]}" oninput="handleQuickTimeMask(this)" onblur="updateDetailEditTime(${i}, '${endField}', '${endField}', '${totalField}', this)" />` : d[endField]}</td>
           <td><strong id="det-tot-${i}">${d[totalField]}</strong></td>
-          ${isPlan ? "" : `<td style="white-space:nowrap;">${escapeHtml(d.Addtitional_Mulai || "00:00")} – ${escapeHtml(d.Addtitional_Selesai || "00:00")}</td>`}
-          <td style="min-width:240px;">${isEditable ? `<input type="text" class="detail-edit-desc-input" data-idx="${i}" style="min-width:230px;" value="${safeDesc}" oninput="updateDetailEditDesc(${i}, '${descField}', this.value)" />` : (currentDesc || "-")}</td>
+          ${isPlan ? "" : `<td class="approval-additional-cell">${additionalTimeHtml}</td>`}
+          <td class="approval-detail-cell" style="min-width:240px;">${isEditable ? `<input type="text" class="detail-edit-desc-input" data-idx="${i}" style="min-width:230px;" value="${safeDesc}" oninput="updateDetailEditDesc(${i}, '${descField}', this.value)" />` : (currentDesc || "-")}</td>
           ${rowActionCol}
         </tr>
       `;
@@ -4202,6 +4216,22 @@ window.openDetailModal = async function (type, docId) {
     renderDetailEditor();
   };
 
+  // Revisi Additional Lembur dari form Approval (khusus dokumen Realisasi).
+  window.updateDetailEditAdditionalTime = (idx, changedField, inputEl) => {
+    const row = activeDetailEditRows[idx];
+    if (!row || isPlan || !["Addtitional_Mulai", "Addtitional_Selesai"].includes(changedField)) return;
+
+    const formatted = normalizeQuickTimeStr(inputEl.value) || "00:00";
+    inputEl.value = formatted;
+    row[changedField] = formatted;
+    row.Addtitional_Mulai = row.Addtitional_Mulai || "00:00";
+    row.Addtitional_Selesai = row.Addtitional_Selesai || "00:00";
+    row.Total_Jam_Realisasi = calculateRealisasiTotal(row);
+    // Perbarui total tanpa render ulang agar input jam berikutnya tetap bisa difokuskan di HP.
+    const totalEl = document.getElementById(`det-tot-${idx}`);
+    if (totalEl) totalEl.textContent = row.Total_Jam_Realisasi;
+  };
+
   window.toggleZeroRowApproval = (idx, isChecked) => {
     if (!requirePermission(`${moduleKey}.approve_${currentStage}`, "Izin approval tahap ini belum diberikan.", actionScope)) return;
     activeDetailEditRows[idx].Row_Approval = isChecked ? "Approved" : "Pending";
@@ -4337,6 +4367,16 @@ window.saveRevisionOnly = async function (type, docId) {
       }
     }
   });
+
+  if (!isPlan) {
+    activeDetailEditRows.forEach(row => {
+      row.Addtitional_Mulai = row.Addtitional_Mulai || "00:00";
+      row.Addtitional_Selesai = row.Addtitional_Selesai || "00:00";
+      if (String(row.Status_Kerja || "LEMBUR").toUpperCase() === "LEMBUR") {
+        row.Total_Jam_Realisasi = calculateRealisasiTotal(row);
+      }
+    });
+  }
 
   const colName = type === "RENCANA" ? "Rencana_Lembur" : "Realisasi_Lembur";
   await update(ref(db, `${colName}/${docId}`), {
