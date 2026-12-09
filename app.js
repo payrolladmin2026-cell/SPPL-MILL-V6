@@ -1497,11 +1497,47 @@ function calculateRealisasiTotal(row) {
 function rememberManualRealisasiDetail(row) {
   const status = String(row?.Status_Kerja || "").toUpperCase();
   if (status === "HK" || status === "LEMBUR") {
-    row.Detail_Realisasi_Manual = String(row.Detail_Realisasi_Pekerjaan || row.Detail_Realisasi_Manual || "");
+    row.Detail_Realisasi_Manual = String(row.Detail_Realisasi_Pekerjaan ?? row.Detail_Realisasi_Manual ?? "");
   } else if (status === "CT" && normalizeSubCutiOption(row.Sub_Cuti) === "Cuti Khusus") {
-    row.Detail_Realisasi_CT_Khusus = String(row.Detail_Realisasi_Pekerjaan || row.Detail_Realisasi_CT_Khusus || "");
+    row.Detail_Realisasi_CT_Khusus = String(row.Detail_Realisasi_Pekerjaan ?? row.Detail_Realisasi_CT_Khusus ?? "");
   }
 }
+
+// Ambil seluruh teks dari DOM sebelum card Realisasi dirender ulang.
+// Ini mencegah isi input karyawan lain hilang saat satu dropdown status berubah.
+function syncRealisasiDetailsFromDOM() {
+  const tbody = document.getElementById("realisasi-detail-tbody");
+  if (!tbody || !Array.isArray(modalRealisasiRows)) return;
+
+  tbody.querySelectorAll("[data-realisasi-detail-idx]").forEach(input => {
+    const idx = Number(input.getAttribute("data-realisasi-detail-idx"));
+    if (!Number.isInteger(idx) || idx < 0) return;
+    const row = modalRealisasiRows[idx];
+    if (!row) return;
+
+    const value = String(input.value ?? "");
+    row.Detail_Realisasi_Pekerjaan = value;
+    const status = String(row.Status_Kerja || "").toUpperCase();
+    if (status === "HK" || status === "LEMBUR") {
+      row.Detail_Realisasi_Manual = value;
+    } else if (status === "CT" && normalizeSubCutiOption(row.Sub_Cuti) === "Cuti Khusus") {
+      row.Detail_Realisasi_CT_Khusus = value;
+    }
+  });
+}
+
+window.onRealisasiDetailInput = function (idx, value) {
+  const row = modalRealisasiRows[idx];
+  if (!row) return;
+  const detail = String(value ?? "");
+  row.Detail_Realisasi_Pekerjaan = detail;
+  const status = String(row.Status_Kerja || "").toUpperCase();
+  if (status === "HK" || status === "LEMBUR") {
+    row.Detail_Realisasi_Manual = detail;
+  } else if (status === "CT" && normalizeSubCutiOption(row.Sub_Cuti) === "Cuti Khusus") {
+    row.Detail_Realisasi_CT_Khusus = detail;
+  }
+};
 
 function getTodayStr() {
   const now = new Date();
@@ -3299,6 +3335,8 @@ function populateRealisasiFromPlan(idPlan) {
 }
 
 window.onRealisasiStatusChange = function (idx, newStatus) {
+  // Simpan nilai semua input saat ini sebelum status apa pun memicu render ulang.
+  syncRealisasiDetailsFromDOM();
   const row = modalRealisasiRows[idx];
   if (!row) return;
 
@@ -3380,6 +3418,8 @@ window.onRealisasiStatusChange = function (idx, newStatus) {
 };
 
 window.onRealisasiSubCutiChange = function (idx, newSub) {
+  // Detail karyawan lain juga diamankan sebelum dropdown CT merender ulang tabel.
+  syncRealisasiDetailsFromDOM();
   const row = modalRealisasiRows[idx];
   if (!row) return;
   rememberManualRealisasiDetail(row);
@@ -3499,7 +3539,8 @@ function renderRealisasiModalRows() {
             value="${safeDesc}"
             ${isDetailEditable ? "required placeholder='Wajib isi detail pekerjaan aktual...'" : "placeholder='Keterangan status / alasan batal...'"}
             style="width:100%;min-width:190px;${!isDetailEditable ? "background:#f8fafc;" : ""}"
-            oninput="modalRealisasiRows[${idx}].Detail_Realisasi_Pekerjaan = this.value; if (['HK','LEMBUR'].includes(String(modalRealisasiRows[${idx}].Status_Kerja || '').toUpperCase())) modalRealisasiRows[${idx}].Detail_Realisasi_Manual = this.value; else if (String(modalRealisasiRows[${idx}].Status_Kerja || '').toUpperCase() === 'CT' && normalizeSubCutiOption(modalRealisasiRows[${idx}].Sub_Cuti) === 'Cuti Khusus') modalRealisasiRows[${idx}].Detail_Realisasi_CT_Khusus = this.value" />
+            data-realisasi-detail-idx="${idx}"
+            oninput="onRealisasiDetailInput(${idx}, this.value)" />
         </td>
       </tr>
     `;
