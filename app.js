@@ -372,6 +372,61 @@ function requiresMandatoryWorkDetail(statusCode, subCuti) {
   return false;
 }
 
+// Detail manual disimpan terpisah dari keterangan otomatis per Status_Kerja.
+// Penting: app.js dimuat sebagai ES module, sehingga inline HTML tidak boleh
+// mengakses variabel let seperti modalRencanaRows/modalRealisasiRows secara langsung.
+function syncRencanaDetailsFromDOM() {
+  const tbody = document.getElementById("rencana-detail-tbody");
+  if (!tbody || !Array.isArray(modalRencanaRows)) return;
+  tbody.querySelectorAll(".rencana-desc-input[data-rencana-detail-idx]").forEach(input => {
+    const idx = Number(input.dataset.rencanaDetailIdx);
+    const row = modalRencanaRows[idx];
+    if (!row) return;
+    const employeeNo = String(input.dataset.employeeNo || "").trim();
+    if (!employeeNo || employeeNo !== String(row.EmployeeNo || "").trim()) return;
+    const value = String(input.value ?? "");
+    const renderedStatus = String(input.dataset.statusAtRender || row.Status_Kerja || "HK").toUpperCase();
+    const renderedSub = normalizeSubCutiOption(input.dataset.subcutiAtRender || row.Sub_Cuti || "Cuti Tahunan");
+
+    if (renderedStatus === "HK" || renderedStatus === "LEMBUR") {
+      row.Detail_Rencana_Manual = value;
+    } else if (renderedStatus === "CT" && renderedSub === "Cuti Khusus") {
+      row.Detail_Rencana_CT_Khusus = value;
+    }
+    const currentStatus = String(row.Status_Kerja || "HK").toUpperCase();
+    const sameStatus = currentStatus === renderedStatus;
+    const sameSub = currentStatus !== "CT" || normalizeSubCutiOption(row.Sub_Cuti) === renderedSub;
+    if (sameStatus && sameSub) row.Detail_Rencana_Pekerjaan = value;
+  });
+}
+
+window.onRencanaDetailInput = function (idx, value) {
+  const row = modalRencanaRows[idx];
+  if (!row) return;
+  const text = String(value ?? "");
+  row.Detail_Rencana_Pekerjaan = text;
+  const status = String(row.Status_Kerja || "HK").toUpperCase();
+  if (status === "HK" || status === "LEMBUR") {
+    row.Detail_Rencana_Manual = text;
+  } else if (status === "CT" && normalizeSubCutiOption(row.Sub_Cuti) === "Cuti Khusus") {
+    row.Detail_Rencana_CT_Khusus = text;
+  }
+};
+
+function restoreRencanaDetailForStatus(row) {
+  const status = String(row?.Status_Kerja || "HK").toUpperCase();
+  if (status === "HK" || status === "LEMBUR") {
+    row.Detail_Rencana_Pekerjaan = String(row.Detail_Rencana_Manual ?? "");
+  } else if (status === "CT") {
+    const sub = normalizeSubCutiOption(row.Sub_Cuti);
+    row.Detail_Rencana_Pekerjaan = sub === "Cuti Khusus"
+      ? String(row.Detail_Rencana_CT_Khusus ?? "")
+      : getDefaultDescByStatus("CT", sub);
+  } else {
+    row.Detail_Rencana_Pekerjaan = getDefaultDescByStatus(status, row.Sub_Cuti, row.SP_Level || "SP 1");
+  }
+}
+
 function formatStatusKerjaExcel(d) {
   const st = String(d.Status_Kerja || "LEMBUR").toUpperCase();
   const sub = d.Sub_Cuti ? ` - ${d.Sub_Cuti}` : "";
@@ -416,6 +471,8 @@ let allSakitItd = [];
 let allMutasiRequests = [];
 let modalRencanaRows = [];
 let modalRealisasiRows = [];
+// Token unik untuk mencegah snapshot DOM dari modal/rencana sebelumnya masuk ke data baru.
+let modalRealisasiSessionKey = "";
 let activeDetailEditRows = [];
 let currentUserPermissions = {};
 let accessUsersCache = [];
@@ -1507,23 +1564,54 @@ function rememberManualRealisasiDetail(row) {
 // Ini mencegah isi input karyawan lain hilang saat satu dropdown status berubah.
 function syncRealisasiDetailsFromDOM() {
   const tbody = document.getElementById("realisasi-detail-tbody");
-  if (!tbody || !Array.isArray(modalRealisasiRows)) return;
+  if (!tbody || !Array.isArray(modalRealisasiRows) || !modalRealisasiSessionKey) return;
 
+  // Snapshot dilakukan berdasarkan identitas karyawan + sesi modal, bukan hanya index.
+  // Ini penting karena seluruh tbody diganti ulang setiap kali status berubah.
   tbody.querySelectorAll("[data-realisasi-detail-idx]").forEach(input => {
+    const idx = Number(input.getAttribute("data-realisasi-detail-idx"));
+    if (!Number.isInteger(idx) || idx < 0) return;
+    if (input.getAttribute("data-realisasi-session") !== modalRealisasiSessionKey) return;
+
+    const row = modalRealisasiRows[idx];
+    if (!row) return;
+    const domEmployeeNo = String(input.getAttribute("data-realisasi-employee") || "").trim();
+    if (!domEmployeeNo || domEmployeeNo !== String(row.EmployeeNo || "").trim()) return;
+
+    const value = String(input.value ?? "");
+    const statusAtRender = String(input.getAttribute("data-status-at-render") || row.Status_Kerja || "").toUpperCase();
+    const subCutiAtRender = normalizeSubCutiOption(input.getAttribute("data-subcuti-at-render") || row.Sub_Cuti || "Cuti Tahunan");
+
+    // Detail manual disimpan walaupun status row sudah terlanjur berubah sebelum render.
+    if (statusAtRender === "HK" || statusAtRender === "LEMBUR") {
+      row.Detail_Realisasi_Manual = value;
+    } else if (statusAtRender === "CT" && subCutiAtRender === "Cuti Khusus") {
+      row.Detail_Realisasi_CT_Khusus = value;
+    }
+
+    // Jangan biarkan snapshot dari status/sub-cuti lama menimpa keterangan otomatis yang baru.
+    const currentStatus = String(row.Status_Kerja || "").toUpperCase();
+    const sameStatus = currentStatus === statusAtRender;
+    const sameSubCuti = currentStatus !== "CT" || normalizeSubCutiOption(row.Sub_Cuti) === subCutiAtRender;
+    if (sameStatus && sameSubCuti) row.Detail_Realisasi_Pekerjaan = value;
+  });
+}
+
+function ensureRealisasiDetailInputListener(tbody) {
+  if (!tbody || tbody.dataset.realisasiDetailListenerBound === "1") return;
+  // Delegated listener tetap bekerja setelah tbody.innerHTML diganti ulang.
+  tbody.addEventListener("input", event => {
+    const input = event.target?.closest?.("[data-realisasi-detail-idx]");
+    if (!input) return;
+    if (input.getAttribute("data-realisasi-session") !== modalRealisasiSessionKey) return;
     const idx = Number(input.getAttribute("data-realisasi-detail-idx"));
     if (!Number.isInteger(idx) || idx < 0) return;
     const row = modalRealisasiRows[idx];
     if (!row) return;
-
-    const value = String(input.value ?? "");
-    row.Detail_Realisasi_Pekerjaan = value;
-    const status = String(row.Status_Kerja || "").toUpperCase();
-    if (status === "HK" || status === "LEMBUR") {
-      row.Detail_Realisasi_Manual = value;
-    } else if (status === "CT" && normalizeSubCutiOption(row.Sub_Cuti) === "Cuti Khusus") {
-      row.Detail_Realisasi_CT_Khusus = value;
-    }
+    if (String(input.getAttribute("data-realisasi-employee") || "").trim() !== String(row.EmployeeNo || "").trim()) return;
+    window.onRealisasiDetailInput(idx, input.value);
   });
+  tbody.dataset.realisasiDetailListenerBound = "1";
 }
 
 window.onRealisasiDetailInput = function (idx, value) {
@@ -2724,7 +2812,9 @@ document.getElementById("btn-open-rencana")?.addEventListener("click", () => {
       Jam_Mulai_Rencana: "00:00",
       Jam_Selesai_Rencana: "00:00",
       Total_Jam_Rencana: "00:00",
-      Detail_Rencana_Pekerjaan: ""
+      Detail_Rencana_Pekerjaan: "",
+      Detail_Rencana_Manual: "",
+      Detail_Rencana_CT_Khusus: ""
     }));
 
     const countEl = document.getElementById("rencana-emp-count");
@@ -2740,13 +2830,23 @@ const tglInput = document.getElementById("rencana-tanggal");
 });
 
 window.changeRencanaStatusKerja = function (idx, newStatus) {
+  // Simpan seluruh input yang tampak sebelum status berubah dan tabel dirender ulang.
+  syncRencanaDetailsFromDOM();
   const row = modalRencanaRows[idx];
   if (!row) return;
 
+  const previousStatus = String(row.Status_Kerja || "HK").toUpperCase();
+  if (previousStatus === "HK" || previousStatus === "LEMBUR") {
+    row.Detail_Rencana_Manual = String(row.Detail_Rencana_Pekerjaan ?? row.Detail_Rencana_Manual ?? "");
+  } else if (previousStatus === "CT" && normalizeSubCutiOption(row.Sub_Cuti) === "Cuti Khusus") {
+    row.Detail_Rencana_CT_Khusus = String(row.Detail_Rencana_Pekerjaan ?? row.Detail_Rencana_CT_Khusus ?? "");
+  }
+
+  const nextStatus = String(newStatus || "HK").toUpperCase();
   const tglRef = document.getElementById("rencana-tanggal")?.value || getTodayStr();
   const spInfo = getEmployeeSpAndLockStatus(row.EmployeeNo, tglRef);
 
-  if (newStatus === "LEMBUR" && spInfo.isOvertimeLocked) {
+  if (nextStatus === "LEMBUR" && spInfo.isOvertimeLocked) {
     alert(
       `⛔ AKSES LEMBUR TERKUNCI!\n\n` +
       `Karyawan: ${row.Nama_Karyawan} (${row.EmployeeNo})\n` +
@@ -2756,78 +2856,82 @@ window.changeRencanaStatusKerja = function (idx, newStatus) {
       `Karyawan hanya dapat dipilih HK atau status ketidakhadiran lainnya.`
     );
     row.Status_Kerja = "HK";
+    restoreRencanaDetailForStatus(row);
     renderRencanaModalRows();
     return;
   }
 
-  row.Status_Kerja = newStatus;
-
+  row.Status_Kerja = nextStatus;
   const q = getEmployeeLeaveQuotaSummary(row.EmployeeNo, tglRef);
-  if (newStatus === "CT") {
+  if (nextStatus === "CT") {
+    if (!row.Sub_Cuti) row.Sub_Cuti = "Cuti Tahunan";
     if (!q.hasTmk) {
       alert(`⚠️ PERINGATAN: Data TMK ${row.Nama_Karyawan} (${row.EmployeeNo}) belum terisi di Data_Master!`);
     } else if (!q.eligibleCt) {
       alert(`⚠️ PERINGATAN: ${row.Nama_Karyawan} belum genap masa kerja 1 tahun (TMK: ${q.tmkStr}). Kuota Cuti Tahunan masih 0 hari!`);
-    } else if (q.ctRemaining <= 0) {
+    } else if (q.ctRemaining <= 0 && normalizeSubCutiOption(row.Sub_Cuti) === "Cuti Tahunan") {
       alert(`⚠️ PERINGATAN SALDO HABIS: Kuota Cuti Tahunan (CT) ${row.Nama_Karyawan} sudah 0 hari (Terpakai ${q.ctUsed}/${q.ctBudget} hari pada periode ${q.periodLabel})!`);
     }
-  } else if (newStatus === "ITD") {
+    row.SP_Level = "";
+  } else if (nextStatus === "ITD") {
     if (q.itdRemaining <= 0) {
       alert(`⚠️ PERINGATAN SALDO HABIS: Kuota ITD ${row.Nama_Karyawan} sudah 0 hari (Terpakai ${q.itdUsed}/${q.itdBudget} hari pada periode ${q.periodLabel})!`);
     }
-  } else if (newStatus === "M") {
-    const spLevel = spInfo.nextSpLabelOnRef;
-    row.SP_Level = spLevel;
+    row.Sub_Cuti = "";
+    row.SP_Level = "";
+  } else if (nextStatus === "M") {
+    row.Sub_Cuti = "";
+    row.SP_Level = spInfo.nextSpLabelOnRef;
     const prevNote = spInfo.activeSp6Months
       ? `\nRiwayat Aktif: ${spInfo.activeSp6Months.spLabel} tgl ${formatDateDDMMYYYY(spInfo.activeSp6Months.eventIso)} (masih berlaku 6 bln s/d ${formatDateDDMMYYYY(spInfo.activeSp6Months.validUntilIso)}).`
       : "";
     alert(
-      `⚠️ PERINGATAN MANGKIR (M) — WAJIB LAMPIRKAN ${spLevel}!\n\n` +
+      `⚠️ PERINGATAN MANGKIR (M) — WAJIB LAMPIRKAN ${row.SP_Level}!\n\n` +
       `Karyawan: ${row.Nama_Karyawan} (${row.EmployeeNo})${prevNote}\n` +
       `Sanksi Otomatis: Kunci lembur selama ${spInfo.nextSpLevelOnRef} bulan setelah disetujui.`
     );
+  } else {
+    row.Sub_Cuti = "";
+    row.SP_Level = "";
   }
 
-  if (newStatus === "LEMBUR") {
+  if (nextStatus === "LEMBUR") {
     row.Jam_Mulai_Rencana = "";
     row.Jam_Selesai_Rencana = "";
     row.Total_Jam_Rencana = "00:00";
-    row.SP_Level = "";
-    if (["CT -", "S -", "ITD -", "P1 -", "M -"].some(pref => String(row.Detail_Rencana_Pekerjaan || "").startsWith(pref))) {
-      row.Detail_Rencana_Pekerjaan = "";
-    }
   } else {
     row.Jam_Mulai_Rencana = "00:00";
     row.Jam_Selesai_Rencana = "00:00";
     row.Total_Jam_Rencana = "00:00";
-    if (newStatus === "CT" && !row.Sub_Cuti) row.Sub_Cuti = "Cuti Tahunan";
-    if (newStatus !== "M") row.SP_Level = "";
-    if (newStatus !== "HK") {
-      row.Detail_Rencana_Pekerjaan = getDefaultDescByStatus(newStatus, row.Sub_Cuti, row.SP_Level || spInfo.nextSpLabelOnRef);
-    } else if (["CT -", "S -", "ITD -", "P1 -", "M -"].some(pref => String(row.Detail_Rencana_Pekerjaan || "").startsWith(pref))) {
-      row.Detail_Rencana_Pekerjaan = "";
-    }
   }
+
+  // Status hanya mengubah teks yang ditampilkan. Nilai manual tetap disimpan terpisah.
+  restoreRencanaDetailForStatus(row);
   renderRencanaModalRows();
 };
 
 window.changeRencanaSubCuti = function (idx, subVal) {
+  syncRencanaDetailsFromDOM();
   const row = modalRencanaRows[idx];
   if (!row) return;
-  row.Sub_Cuti = subVal;
-  if (subVal === "Cuti Tahunan") {
+  if (String(row.Status_Kerja || "").toUpperCase() === "CT" && normalizeSubCutiOption(row.Sub_Cuti) === "Cuti Khusus") {
+    row.Detail_Rencana_CT_Khusus = String(row.Detail_Rencana_Pekerjaan ?? row.Detail_Rencana_CT_Khusus ?? "");
+  }
+  row.Sub_Cuti = normalizeSubCutiOption(subVal);
+  if (row.Sub_Cuti === "Cuti Tahunan") {
     const tglRef = document.getElementById("rencana-tanggal")?.value || getTodayStr();
     const q = getEmployeeLeaveQuotaSummary(row.EmployeeNo, tglRef);
     if (!q.eligibleCt || q.ctRemaining <= 0) {
       alert(`⚠️ PERINGATAN: Sisa kuota Cuti Tahunan ${row.Nama_Karyawan} adalah ${q.ctRemaining} hari (TMK: ${q.tmkStr}).`);
     }
   }
-  row.Detail_Rencana_Pekerjaan = getDefaultDescByStatus("CT", subVal);
+  restoreRencanaDetailForStatus(row);
   renderRencanaModalRows();
 };
 
 function renderRencanaModalRows() {
   const tbody = document.getElementById("rencana-detail-tbody");
+  if (!tbody) return;
   const thJenisCuti = document.getElementById("th-rencana-jenis-cuti");
   const mill = document.getElementById("rencana-mill").value.trim().toUpperCase();
   const dept = document.getElementById("rencana-dept").value.trim().toUpperCase();
@@ -2916,8 +3020,8 @@ function renderRencanaModalRows() {
     else if (isCuti && row.Sub_Cuti === "Cuti Khusus") descPlaceholder = "Wajib isi alasan Cuti Khusus...";
 
     const keteranganCellHtml = isDetailEditable
-      ? `<input type="text" class="rencana-desc-input" data-idx="${idx}" style="min-width:250px;" placeholder="${descPlaceholder}" value="${safeDesc}" oninput="modalRencanaRows[${idx}].Detail_Rencana_Pekerjaan = this.value" />`
-      : `<input type="text" class="rencana-desc-input" data-idx="${idx}" style="min-width:250px;background:#f1f5f9;font-weight:600;color:#334155;" value="${safeDesc}" readonly />`;
+      ? `<input type="text" class="rencana-desc-input" data-idx="${idx}" data-rencana-detail-idx="${idx}" data-employee-no="${escapeHtml(row.EmployeeNo || "")}" data-status-at-render="${escapeHtml(row.Status_Kerja || "HK")}" data-subcuti-at-render="${escapeHtml(row.Sub_Cuti || "")}" style="min-width:250px;" placeholder="${descPlaceholder}" value="${safeDesc}" oninput="onRencanaDetailInput(${idx}, this.value)" onblur="onRencanaDetailInput(${idx}, this.value)" />`
+      : `<input type="text" class="rencana-desc-input" data-idx="${idx}" data-rencana-detail-idx="${idx}" data-employee-no="${escapeHtml(row.EmployeeNo || "")}" data-status-at-render="${escapeHtml(row.Status_Kerja || "HK")}" data-subcuti-at-render="${escapeHtml(row.Sub_Cuti || "")}" style="min-width:250px;background:#f1f5f9;font-weight:600;color:#334155;" value="${safeDesc}" readonly />`;
 
     return `
       <tr style="${isLembur ? "background:#eff6ff;" : (isCuti ? "background:#fffdf5;" : (isMangkir ? "background:#fff1f2;" : ""))}">
@@ -2968,10 +3072,15 @@ document.getElementById("form-rencana")?.addEventListener("submit", async (e) =>
     return;
   }
 
+  syncRencanaDetailsFromDOM();
   document.querySelectorAll(".rencana-desc-input").forEach(inp => {
     const i = Number(inp.dataset.idx);
     if (!Number.isNaN(i) && modalRencanaRows[i]) {
-      modalRencanaRows[i].Detail_Rencana_Pekerjaan = inp.value.trim();
+      const row = modalRencanaRows[i];
+      row.Detail_Rencana_Pekerjaan = String(inp.value ?? "").trim();
+      const st = String(row.Status_Kerja || "HK").toUpperCase();
+      if (st === "HK" || st === "LEMBUR") row.Detail_Rencana_Manual = row.Detail_Rencana_Pekerjaan;
+      else if (st === "CT" && normalizeSubCutiOption(row.Sub_Cuti) === "Cuti Khusus") row.Detail_Rencana_CT_Khusus = row.Detail_Rencana_Pekerjaan;
     }
   });
 
@@ -3304,6 +3413,9 @@ function populateRealisasiFromPlan(idPlan) {
     window.toggleBreakdownInputs();
   }
 
+  // Setiap pembukaan Rencana mendapat token baru. Snapshot dari modal lama tidak boleh
+  // menimpa isi Rencana yang baru dibuka, meskipun index karyawan kebetulan sama.
+  modalRealisasiSessionKey = `${String(plan.ID_Rencana || "RENCANA")}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   modalRealisasiRows = (plan.Details || []).map(d => {
     const st = d.Status_Kerja || "LEMBUR";
     const isRejected = d.Row_Approval === "Rejected";
@@ -3311,21 +3423,30 @@ function populateRealisasiFromPlan(idPlan) {
     const latestDesc = String(d.Detail_Rencana_Pekerjaan || getDefaultDescByStatus(st)).trim();
     const subCuti = normalizeSubCutiOption(d.Sub_Cuti || "Cuti Tahunan");
     const initialDesc = isRejected ? "Ditolak pada Rencana" : latestDesc;
+    const manualFromPlan = String(d.Detail_Rencana_Manual ?? ((st === "HK" || st === "LEMBUR") ? latestDesc : ""));
+    const initialRealisasiDetail = isRejected
+      ? "Ditolak pada Rencana"
+      : ((st === "HK" || st === "LEMBUR")
+          ? manualFromPlan
+          : (st === "CT" && subCuti === "Cuti Khusus"
+              ? String(d.Detail_Rencana_CT_Khusus || d.Detail_Realisasi_CT_Khusus || "")
+              : getDefaultDescByStatus(st, subCuti, d.SP_Level || "SP 1")));
     return {
       ...d,
       Status_Rencana: st,
       Status_Kerja: st,
       Sub_Cuti: subCuti,
       Detail_Rencana_Pekerjaan: latestDesc,
+      Detail_Rencana_Manual: manualFromPlan,
       Jam_Mulai_Realisasi: isNonLembur ? "00:00" : d.Jam_Mulai_Rencana,
       Jam_Selesai_Realisasi: isNonLembur ? "00:00" : d.Jam_Selesai_Rencana,
       // Additional hanya dapat dibuat pada Form Realisasi, tidak diwarisi dari Rencana.
       Addtitional_Mulai: "00:00",
       Addtitional_Selesai: "00:00",
       Total_Jam_Realisasi: isNonLembur ? "00:00" : d.Total_Jam_Rencana,
-      Detail_Realisasi_Pekerjaan: initialDesc,
-      Detail_Realisasi_Manual: (st === "HK" || st === "LEMBUR") ? initialDesc : String(d.Detail_Realisasi_Manual || ""),
-      Detail_Realisasi_CT_Khusus: String(d.Detail_Realisasi_CT_Khusus || ""),
+      Detail_Realisasi_Pekerjaan: initialRealisasiDetail,
+      Detail_Realisasi_Manual: String(d.Detail_Realisasi_Manual || manualFromPlan || ""),
+      Detail_Realisasi_CT_Khusus: String(d.Detail_Realisasi_CT_Khusus || d.Detail_Rencana_CT_Khusus || ""),
       Additional_Expanded: false,
       Row_Approval: isRejected ? "Rejected" : "Pending"
     };
@@ -3355,7 +3476,7 @@ window.onRealisasiStatusChange = function (idx, newStatus) {
       `Status Sanksi: ${spInfo.activeLock.spLabel} • Sisa Kunci: ${spInfo.remainingLockDays} hari (s/d ${formatDateDDMMYYYY(spInfo.activeLock.lockEndIso)}).`
     );
     row.Status_Kerja = "HK";
-    row.Detail_Realisasi_Pekerjaan = row.Detail_Realisasi_Manual || row.Detail_Rencana_Pekerjaan || "";
+    row.Detail_Realisasi_Pekerjaan = String(row.Detail_Realisasi_Manual || "");
     renderRealisasiModalRows();
     return;
   }
@@ -3392,7 +3513,7 @@ window.onRealisasiStatusChange = function (idx, newStatus) {
     row.Sub_Cuti = "";
     row.SP_Level = "";
     // HK dan LEMBUR memakai satu detail manual yang melekat pada karyawan.
-    row.Detail_Realisasi_Pekerjaan = row.Detail_Realisasi_Manual || row.Detail_Rencana_Pekerjaan || "";
+    row.Detail_Realisasi_Pekerjaan = String(row.Detail_Realisasi_Manual || "");
   }
 
   if (nextSt !== "LEMBUR") {
@@ -3445,6 +3566,10 @@ window.toggleAdditionalLembur = function (idx) {
 function renderRealisasiModalRows() {
   const tbody = document.getElementById("realisasi-detail-tbody");
   if (!tbody) return;
+  // Simpan seluruh draft input saat ini sebelum tbody diganti. Token + EmployeeNo
+  // mencegah data modal sebelumnya atau row lain salah ditempelkan.
+  syncRealisasiDetailsFromDOM();
+  ensureRealisasiDetailInputListener(tbody);
   const tglRea = document.getElementById("realisasi-tanggal")?.value || getTodayStr();
 
   tbody.innerHTML = modalRealisasiRows.map((r, idx) => {
@@ -3540,7 +3665,12 @@ function renderRealisasiModalRows() {
             ${isDetailEditable ? "required placeholder='Wajib isi detail pekerjaan aktual...'" : "placeholder='Keterangan status / alasan batal...'"}
             style="width:100%;min-width:190px;${!isDetailEditable ? "background:#f8fafc;" : ""}"
             data-realisasi-detail-idx="${idx}"
-            oninput="onRealisasiDetailInput(${idx}, this.value)" />
+            data-realisasi-session="${escapeHtml(modalRealisasiSessionKey)}"
+            data-realisasi-employee="${escapeHtml(r.EmployeeNo || "") }"
+            data-status-at-render="${escapeHtml(st)}"
+            data-subcuti-at-render="${escapeHtml(r.Sub_Cuti || "")}" 
+            oninput="onRealisasiDetailInput(${idx}, this.value)"
+            onblur="onRealisasiDetailInput(${idx}, this.value)" />
         </td>
       </tr>
     `;
@@ -3562,6 +3692,9 @@ document.getElementById("form-realisasi")?.addEventListener("submit", async (e) 
   const plan = allRencana.find(p => p.ID_Rencana === idPlan);
   if (!plan) return;
   if (!requirePermission("realisasi.create", "Anda tidak memiliki izin membuat Realisasi untuk Mill / Department ini.", { mill: plan.Mill_Code, department: plan.Department })) return;
+
+  // Pastikan ketikan terakhir dan semua karyawan tersimpan ke object sebelum submit.
+  syncRealisasiDetailsFromDOM();
 
   const isOlah = isOlahShiftNphDept(plan.Department);
   const hasBdDept = isBreakdownDept(plan.Department);
@@ -3815,7 +3948,14 @@ window.openDetailModal = async function (type, docId) {
   activeDetailEditRows = JSON.parse(JSON.stringify(item.Details || []));
   activeDetailEditRows.forEach(r => {
     if (!r.Row_Approval) r.Row_Approval = "Pending";
+    const rowStatus = String(r.Status_Kerja || "HK").toUpperCase();
+    if (isPlan && (rowStatus === "HK" || rowStatus === "LEMBUR") && r.Detail_Rencana_Manual === undefined) {
+      r.Detail_Rencana_Manual = String(r.Detail_Rencana_Pekerjaan || "");
+    }
     if (!isPlan) {
+      if ((rowStatus === "HK" || rowStatus === "LEMBUR") && r.Detail_Realisasi_Manual === undefined) {
+        r.Detail_Realisasi_Manual = String(r.Detail_Realisasi_Pekerjaan || r.Detail_Rencana_Manual || r.Detail_Rencana_Pekerjaan || "");
+      }
       r.Addtitional_Mulai = r.Addtitional_Mulai || "00:00";
       r.Addtitional_Selesai = r.Addtitional_Selesai || "00:00";
       if (String(r.Status_Kerja || "LEMBUR").toUpperCase() === "LEMBUR") {
@@ -4033,11 +4173,20 @@ window.openDetailModal = async function (type, docId) {
   };
 
   window.updateDetailEditDesc = (idx, descField, val) => {
-    activeDetailEditRows[idx][descField] = val;
+    const row = activeDetailEditRows[idx];
+    if (!row) return;
+    const text = String(val ?? "");
+    row[descField] = text;
     if (isPlan) {
-      activeDetailEditRows[idx].Detail_Rencana_Pekerjaan = val;
+      row.Detail_Rencana_Pekerjaan = text;
+      const status = String(row.Status_Kerja || "HK").toUpperCase();
+      if (status === "HK" || status === "LEMBUR") row.Detail_Rencana_Manual = text;
+      else if (status === "CT" && normalizeSubCutiOption(row.Sub_Cuti) === "Cuti Khusus") row.Detail_Rencana_CT_Khusus = text;
     } else {
-      activeDetailEditRows[idx].Detail_Realisasi_Pekerjaan = val;
+      row.Detail_Realisasi_Pekerjaan = text;
+      const status = String(row.Status_Kerja || "").toUpperCase();
+      if (status === "HK" || status === "LEMBUR") row.Detail_Realisasi_Manual = text;
+      else if (status === "CT" && normalizeSubCutiOption(row.Sub_Cuti) === "Cuti Khusus") row.Detail_Realisasi_CT_Khusus = text;
     }
   };
 
@@ -4177,6 +4326,9 @@ window.saveRevisionOnly = async function (type, docId) {
       activeDetailEditRows[i][descField] = cleanText;
       if (type === "RENCANA") {
         activeDetailEditRows[i].Detail_Rencana_Pekerjaan = cleanText;
+        const st = String(activeDetailEditRows[i].Status_Kerja || "HK").toUpperCase();
+        if (st === "HK" || st === "LEMBUR") activeDetailEditRows[i].Detail_Rencana_Manual = cleanText;
+        else if (st === "CT" && normalizeSubCutiOption(activeDetailEditRows[i].Sub_Cuti) === "Cuti Khusus") activeDetailEditRows[i].Detail_Rencana_CT_Khusus = cleanText;
       } else {
         activeDetailEditRows[i].Detail_Realisasi_Pekerjaan = cleanText;
         const st = String(activeDetailEditRows[i].Status_Kerja || "").toUpperCase();
@@ -4210,6 +4362,9 @@ window.processApproval = async function (type, docId, nextStatus, stage) {
       activeDetailEditRows[i][descField] = cleanText;
       if (type === "RENCANA") {
         activeDetailEditRows[i].Detail_Rencana_Pekerjaan = cleanText;
+        const st = String(activeDetailEditRows[i].Status_Kerja || "HK").toUpperCase();
+        if (st === "HK" || st === "LEMBUR") activeDetailEditRows[i].Detail_Rencana_Manual = cleanText;
+        else if (st === "CT" && normalizeSubCutiOption(activeDetailEditRows[i].Sub_Cuti) === "Cuti Khusus") activeDetailEditRows[i].Detail_Rencana_CT_Khusus = cleanText;
       } else {
         activeDetailEditRows[i].Detail_Realisasi_Pekerjaan = cleanText;
         const st = String(activeDetailEditRows[i].Status_Kerja || "").toUpperCase();
@@ -4238,9 +4393,11 @@ window.processApproval = async function (type, docId, nextStatus, stage) {
     const copy = { ...r };
     if (type === "RENCANA") {
       copy.Detail_Rencana_Pekerjaan = String(copy.Detail_Rencana_Pekerjaan || "").trim();
+      copy.Detail_Rencana_Manual = String(copy.Detail_Rencana_Manual ?? ((["HK", "LEMBUR"].includes(String(copy.Status_Kerja || "HK").toUpperCase())) ? copy.Detail_Rencana_Pekerjaan : ""));
       copy.Total_Jam_Rencana = calcDurationHHMM(copy.Jam_Mulai_Rencana, copy.Jam_Selesai_Rencana);
     } else {
       copy.Detail_Realisasi_Pekerjaan = String(copy.Detail_Realisasi_Pekerjaan || "").trim();
+      copy.Detail_Realisasi_Manual = String(copy.Detail_Realisasi_Manual ?? copy.Detail_Rencana_Manual ?? "");
       copy.Addtitional_Mulai = copy.Addtitional_Mulai || "00:00";
       copy.Addtitional_Selesai = copy.Addtitional_Selesai || "00:00";
       copy.Total_Jam_Realisasi = calculateRealisasiTotal(copy);
