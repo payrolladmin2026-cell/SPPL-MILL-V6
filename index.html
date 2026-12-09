@@ -279,6 +279,8 @@
                 <th>Detail_Rencana_Pekerjaan</th>
                 <th>Jam_Mulai_Realisasi</th>
                 <th>Jam_Selesai_Realisasi</th>
+                <th>Addtitional_Mulai</th>
+                <th>Addtitional_Selesai</th>
                 <th>Total_Jam_Realisasi</th>
                 <th>Detail_Realisasi_Pekerjaan</th>
                 <th>Olah (Mulai-Selesai | Ops)</th>
@@ -670,7 +672,6 @@
                   <option value="KA-Lab"></option>
                   <option value="Asisten Proses 1"></option>
                   <option value="Asisten Proses 2"></option>
-                  <option value="Asisten KCP"></option>
                   <option value="Asisten Sortasi"></option>
                   <option value="Asisten Bengkel"></option>
                   <option value="KTU"></option>
@@ -688,9 +689,12 @@
               </div>
               <div class="form-group" style="margin:0;">
                 <label for="new-user-dept" style="font-weight:600;font-size:13px;">Department <span style="color:#dc3545;">*</span></label>
-                <input type="text" id="new-user-dept" list="list-wilayah-dept" class="form-control" value="ALL" placeholder="ALL / KANTOR / PROSES 1" required style="text-transform:uppercase;">
+                <input type="text" id="new-user-dept" list="list-wilayah-dept" class="form-control" value="ALL" placeholder="ALL / PROSES 1,KCP" required style="text-transform:uppercase;">
+                <small class="text-muted">Untuk lebih dari satu Department, pisahkan dengan koma. Contoh Asisten Proses 1: PROSES 1,KCP.</small>
                 <datalist id="list-wilayah-dept">
                   <option value="ALL">Semua Department (ALL)</option>
+                  <option value="PROSES 1,KCP">Asisten Proses 1 + KCP</option>
+                  <option value="PROSES 2,KCP">Asisten Proses 2 + KCP</option>
                 </datalist>
               </div>
               <div class="form-group" style="margin:0;">
@@ -730,7 +734,11 @@
           <div class="panel-box" data-permission-panel="admin.sessions.view" style="grid-column:1/-1;">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
               <h3 style="margin:0;">Monitor Seluruh Akun User &amp; Perangkat Aktif (Kick Sesi)</h3>
-              <button type="button" class="btn btn-sm btn-secondary" onclick="refreshAllData()">🔄 Segarkan Status Online</button>
+              <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">
+                <button type="button" class="btn btn-sm btn-danger" onclick="setAllUserAccountsStatus('Tidak Aktif')">⛔ Nonaktifkan Semua</button>
+                <button type="button" class="btn btn-sm btn-success" onclick="setAllUserAccountsStatus('Aktif')">✅ Aktifkan Semua</button>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="refreshAllData()">🔄 Segarkan Status Online</button>
+              </div>
             </div>
             <p class="text-muted" style="margin-bottom:10px;">Menu ini hanya untuk Payroll, Admin, dan Super Admin sesuai hak akses. Pantauan koneksi diperbarui langsung dari Firebase. Perangkat akan logout otomatis setelah 60 menit tidak aktif, dengan peringatan 1 menit sebelumnya. Force Disconnect hanya memutus sesi perangkat pada akun yang dipilih.</p>
             <div id="connection-monitor-summary" class="connection-monitor-summary" aria-live="polite"></div>
@@ -932,6 +940,7 @@
               <th>Mulai Aktual</th>
               <th>Selesai Aktual</th>
               <th>Total (JJ:MM)</th>
+              <th>Additional Lembur</th>
               <th>Detail Pekerjaan Aktual</th>
             </tr>
           </thead>
