@@ -1094,13 +1094,29 @@ input:read-only { background: #f8fafc; color: var(--muted); }
     margin-bottom: 2px;
   }
 
-  #modal-detail .data-table td:nth-child(8)::before,
+  #modal-detail .data-table td.approval-additional-cell::before {
+    content: "ADDITIONAL LEMBUR";
+    font-size: 10px;
+    font-weight: 700;
+    color: #64748b;
+    margin-bottom: 5px;
+  }
+
+  #modal-detail .data-table td.approval-detail-cell::before,
   #modal-realisasi .data-table td:nth-child(7)::before {
     content: "DETAIL PEKERJAAN";
     font-size: 10px;
     font-weight: 700;
     color: #64748b;
     margin-bottom: 2px;
+  }
+
+  #modal-detail .data-table td.approval-row-actions-cell::before {
+    content: "KEPUTUSAN APPROVAL";
+    font-size: 10px;
+    font-weight: 700;
+    color: #64748b;
+    margin-bottom: 5px;
   }
 
   #modal-detail .data-table td:nth-child(1) { grid-column: 1 / 2; font-size: 12px; color: #64748b; }
@@ -1123,17 +1139,49 @@ input:read-only { background: #f8fafc; color: var(--muted); }
     border-radius: 6px;
     align-items: center !important;
   }
-  #modal-detail .data-table td:nth-child(8) { grid-column: 1 / 4; }
-  #modal-detail .data-table td:nth-child(9) {
-    grid-column: 1 / 4;
+  #modal-detail .data-table td.approval-additional-cell,
+  #modal-detail .data-table td.approval-detail-cell,
+  #modal-detail .data-table td.approval-row-actions-cell {
+    grid-column: 1 / 4 !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
     border-top: 1px dashed #e2e8f0 !important;
     padding-top: 8px !important;
   }
-  #modal-detail .data-table td:nth-child(9) > div:first-child {
-    width: 100%;
-    justify-content: space-between;
+
+  #modal-detail .data-table td.approval-additional-cell .approval-additional-time-fields {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    width: 100% !important;
   }
-  #modal-detail .data-table td:nth-child(9) .btn { flex: 1; }
+
+  #modal-detail .data-table td.approval-additional-cell .approval-additional-time-fields label {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 3px !important;
+    min-width: 0 !important;
+    color: #64748b !important;
+    font-size: 10px !important;
+    font-weight: 700 !important;
+  }
+
+  #modal-detail .data-table td.approval-additional-cell .approval-additional-time-fields input {
+    box-sizing: border-box !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    text-align: center !important;
+  }
+
+  #modal-detail .data-table td.approval-row-actions-cell > div:first-child {
+    display: flex !important;
+    width: 100% !important;
+    flex-wrap: wrap !important;
+    justify-content: space-between !important;
+    gap: 6px !important;
+  }
+  #modal-detail .data-table td.approval-row-actions-cell .btn { flex: 1 1 115px; }
 
   #modal-realisasi .data-table td:nth-child(1) { grid-column: 1 / 4 !important; font-size: 12px; color: #475569; }
   #modal-realisasi .data-table td:nth-child(2) {
@@ -2110,12 +2158,12 @@ input:read-only { background: #f8fafc; color: var(--muted); }
     overflow-wrap: anywhere !important;
   }
 
-  #modal-detail .data-table td:nth-child(9) {
+  #modal-detail .data-table td.approval-row-actions-cell {
     min-width: 0 !important;
     overflow: hidden !important;
   }
 
-  #modal-detail .data-table td:nth-child(9) > div:first-child {
+  #modal-detail .data-table td.approval-row-actions-cell > div:first-child {
     display: flex !important;
     flex-wrap: wrap !important;
     align-items: center !important;
@@ -2125,7 +2173,7 @@ input:read-only { background: #f8fafc; color: var(--muted); }
     min-width: 0 !important;
   }
 
-  #modal-detail .data-table td:nth-child(9) > div:first-child .btn {
+  #modal-detail .data-table td.approval-row-actions-cell > div:first-child .btn {
     flex: 1 1 115px !important;
     min-width: 0 !important;
     max-width: 100% !important;
@@ -2135,7 +2183,7 @@ input:read-only { background: #f8fafc; color: var(--muted); }
     line-height: 1.25 !important;
   }
 
-  #modal-detail .data-table td:nth-child(9) > div:first-child label {
+  #modal-detail .data-table td.approval-row-actions-cell > div:first-child label {
     flex: 0 0 100% !important;
     margin: 0 !important;
   }
@@ -2158,7 +2206,7 @@ input:read-only { background: #f8fafc; color: var(--muted); }
     font-size: 0.58rem !important;
   }
 
-  #modal-detail .data-table td:nth-child(9) > div:first-child .btn {
+  #modal-detail .data-table td.approval-row-actions-cell > div:first-child .btn {
     flex-basis: 100% !important;
   }
 }
@@ -2218,3 +2266,40 @@ input:read-only { background: #f8fafc; color: var(--muted); }
 .additional-overtime-grid input, .additional-overtime-grid strong { width:100%; min-width:0; box-sizing:border-box; min-height:34px; padding:7px 5px; border:1px solid #3f3f46; border-radius:8px; background:#252525; color:#fff; text-align:center; font-size:.9rem; font-weight:700; font-variant-numeric:tabular-nums; }
 .additional-overtime-grid strong { display:flex; align-items:center; justify-content:center; }
 @media(max-width:640px) { .additional-overtime-grid { grid-template-columns:repeat(3,minmax(66px,1fr)); gap:5px; } .additional-overtime-grid label { font-size:.62rem; } .additional-overtime-grid input, .additional-overtime-grid strong { font-size:.82rem; padding:6px 3px; } }
+
+
+/* Approval revision: editable Additional overtime session */
+.approval-additional-time-fields {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.approval-additional-time-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 700;
+}
+.approval-additional-time-fields input {
+  width: 76px;
+  min-width: 76px;
+  box-sizing: border-box;
+  text-align: center;
+}
+@media (max-width: 768px) {
+  .approval-additional-time-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+  .approval-additional-time-fields label,
+  .approval-additional-time-fields input {
+    min-width: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+}
