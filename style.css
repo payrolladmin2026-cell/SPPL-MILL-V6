@@ -2207,3 +2207,14 @@ input:read-only { background: #f8fafc; color: var(--muted); }
   .connection-monitor-summary { grid-template-columns: 1fr; }
   .connection-summary-card { padding: 10px 12px; }
 }
+
+
+/* Additional overtime fields in Realisasi employee cards */
+.additional-overtime-toggle { display:inline-flex; align-items:center; gap:6px; min-height:34px; padding:6px 10px; white-space:nowrap; }
+.additional-overtime-toggle small { color:var(--muted, #64748b); font-size:.72rem; font-weight:500; }
+.additional-overtime-fields { margin-top:8px; padding:9px; border:1px solid var(--border, #cbd5e1); border-radius:9px; background:var(--panel-bg, #f8fafc); }
+.additional-overtime-grid { display:grid; grid-template-columns:repeat(3,minmax(76px,1fr)); gap:7px; align-items:end; }
+.additional-overtime-grid label { display:flex; flex-direction:column; gap:4px; color:var(--muted, #64748b); font-size:.68rem; font-weight:700; }
+.additional-overtime-grid input, .additional-overtime-grid strong { width:100%; min-width:0; box-sizing:border-box; min-height:34px; padding:7px 5px; border:1px solid #3f3f46; border-radius:8px; background:#252525; color:#fff; text-align:center; font-size:.9rem; font-weight:700; font-variant-numeric:tabular-nums; }
+.additional-overtime-grid strong { display:flex; align-items:center; justify-content:center; }
+@media(max-width:640px) { .additional-overtime-grid { grid-template-columns:repeat(3,minmax(66px,1fr)); gap:5px; } .additional-overtime-grid label { font-size:.62rem; } .additional-overtime-grid input, .additional-overtime-grid strong { font-size:.82rem; padding:6px 3px; } }
