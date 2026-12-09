@@ -30,24 +30,30 @@ function getInitialPendingStatus(dept) {
 
 const CUTI_SUB_OPTIONS = [
   "Cuti Tahunan",
-  "Cuti Menikah (3 Hari)",
-  "Cuti Menikahkan/Khitan/Baptis Anak (2 Hari)",
-  "Cuti Istri Melahirkan/Keguguran (2 Hari)",
-  "Cuti Keluarga Inti Meninggal (2 Hari)",
-  "Cuti Anggota Serumah Meninggal (1 Hari)",
-  "Cuti Melahirkan (90 Hari)",
-  "Cuti Haid (2 Hari)",
-  "Cuti Khusus"
+  "Cuti Menikah",
+  "Cuti Menikahkan/Khitan/Baptis Anak",
+  "Cuti Istri Melahirkan/Keguguran",
+  "Cuti Keluarga Inti Meninggal",
+  "Cuti Anggota Serumah Meninggal",
+  "Cuti Melahirkan",
+  "Cuti Haid",
+  "Cuti Khusus",
+  "Pinjam Cuti"
 ];
 
+// Nilai lama yang tersimpan dengan keterangan jumlah hari tetap dikenali.
+function normalizeSubCutiOption(value) {
+  return String(value || "Cuti Tahunan").trim().replace(/\s*\(\d+\s*hari\)\s*$/i, "").trim() || "Cuti Tahunan";
+}
+
 const CUTI_KHUSUS_QUOTA_MAP = {
-  "Cuti Menikah (3 Hari)": 3,
-  "Cuti Menikahkan/Khitan/Baptis Anak (2 Hari)": 2,
-  "Cuti Istri Melahirkan/Keguguran (2 Hari)": 2,
-  "Cuti Keluarga Inti Meninggal (2 Hari)": 2,
-  "Cuti Anggota Serumah Meninggal (1 Hari)": 1,
-  "Cuti Melahirkan (90 Hari)": 90,
-  "Cuti Haid (2 Hari)": 2
+  "Cuti Menikah": 3,
+  "Cuti Menikahkan/Khitan/Baptis Anak": 2,
+  "Cuti Istri Melahirkan/Keguguran": 2,
+  "Cuti Keluarga Inti Meninggal": 2,
+  "Cuti Anggota Serumah Meninggal": 1,
+  "Cuti Melahirkan": 90,
+  "Cuti Haid": 2
 };
 
 // =========================================================================
@@ -125,7 +131,7 @@ function getEmployeeLeaveQuotaSummary(empOrNik, refDateIso = getTodayStr()) {
     if (st === "ITD") {
       usedDatesItd.add(tgl);
     } else if (st === "CT") {
-      const sub = String(subCuti || "Cuti Tahunan").trim();
+      const sub = normalizeSubCutiOption(subCuti);
       // Cuti Khusus UU tidak memotong kuota 12 hari Cuti Tahunan
       if (!sub || sub === "Cuti Tahunan") {
         usedDatesCt.add(tgl);
@@ -348,7 +354,10 @@ function getEmployeeSpAndLockStatus(empOrNik, refDateIso = getTodayStr()) {
 function getDefaultDescByStatus(statusCode, subCuti = "Cuti Tahunan", spLabel = "SP 1") {
   switch (statusCode) {
     case "HK": return "";
-    case "CT": return subCuti === "Cuti Khusus" ? "" : `CT - ${subCuti}`;
+    case "CT": {
+      const cleanSub = normalizeSubCutiOption(subCuti);
+      return cleanSub === "Cuti Khusus" ? "" : `CT - ${cleanSub}`;
+    }
     case "S": return "S - Sakit (Wajib Surat Dokter)";
     case "ITD": return "ITD - Izin Tidak Dibayar";
     case "P1": return "P1 - Izin Dibayar";
@@ -539,8 +548,8 @@ function canVerifyPersonaliaZip(user = currentUser) {
 function canAccessAccountMonitor(user = currentUser) {
   if (!user) return false;
   if (isSuperAdmin(user)) return true;
-  const role = String(user.Role || "").trim().toUpperCase();
-  return role === "PAYROLL" || role === "ADMIN";
+  const role = String(user.Role || "").trim().toUpperCase().replace(/[\s_-]+/g, "");
+  return ["PAYROLL", "ADMIN", "SUPERADMIN"].includes(role);
 }
 
 function canRevealMonitoredPassword(targetUser) {
@@ -566,6 +575,18 @@ function canChangeAccountStatus(targetUser) {
   if (actorRole === "ADMIN") return true;
   if (actorRole === "PAYROLL") return targetRole !== "ADMIN" && !String(targetUser.User_ID || "").trim().toUpperCase().startsWith("ADM");
   return false;
+}
+
+function isProtectedBulkAccount(user) {
+  if (!user) return true;
+  const role = String(user.Role || "").trim().toUpperCase().replace(/[\s_-]+/g, "");
+  return isSuperAdmin(user) || ["PAYROLL", "ADMIN", "SUPERADMIN"].includes(role);
+}
+
+function canRunBulkAccountAction(user = currentUser) {
+  if (!user || !canAccessAccountMonitor(user)) return false;
+  const role = String(user.Role || "").trim().toUpperCase().replace(/[\s_-]+/g, "");
+  return isSuperAdmin(user) || ["ADMIN", "PAYROLL", "SUPERADMIN"].includes(role);
 }
 
 function getActivityStorageKey(userId) {
@@ -890,6 +911,12 @@ function normalizeAccessIdentity(value) {
     .replace(/\s+/g, " ").trim().toUpperCase();
 }
 
+function normalizeAccessDepartmentList(value) {
+  const raw = normalizeAccessIdentity(value);
+  if (!raw || raw === "ALL") return raw;
+  return raw.split(/[,;|]/).map(v => v.replace(/\s+/g, " ").trim()).filter(Boolean).sort().join("|");
+}
+
 // Jabatan_Spesifik adalah nama jabatan baku tanpa kode Mill.
 // Normalisasi ini tetap menerima data lama, misalnya "Mandor Proses 1 K10".
 function normalizeAccessJobTitle(value) {
@@ -1016,7 +1043,7 @@ async function loadCurrentUserPermissions() {
   const millMatches = Boolean(record &&
     normalizeAccessMillList(record.Mill_Code) === normalizeAccessMillList(currentUser.Mill_Code));
   const departmentMatches = Boolean(record &&
-    normalizeAccessIdentity(record.Department) === normalizeAccessIdentity(currentUser.Department));
+    normalizeAccessDepartmentList(record.Department) === normalizeAccessDepartmentList(currentUser.Department));
   const identityMatches = Boolean(record && roleMatches && jabatanMatches && millMatches && departmentMatches);
   const isActive = String(record?.Access_Status || "").trim().toUpperCase() === "ACTIVE";
 
@@ -1446,6 +1473,36 @@ function calcDurationHHMM(startStr, endStr) {
   return `${hh}:${mm}`;
 }
 
+function addDurationHHMM(...durations) {
+  const totalMinutes = durations.reduce((sum, value) => {
+    const match = String(value || "00:00").match(/^(\d{1,3}):(\d{2})$/);
+    return sum + (match ? Number(match[1]) * 60 + Number(match[2]) : 0);
+  }, 0);
+  return `${String(Math.floor(totalMinutes / 60)).padStart(2, "0")}:${String(totalMinutes % 60).padStart(2, "0")}`;
+}
+
+function getAdditionalDuration(row) {
+  const start = String(row?.Addtitional_Mulai || "00:00").trim() || "00:00";
+  const end = String(row?.Addtitional_Selesai || "00:00").trim() || "00:00";
+  if (start === "00:00" && end === "00:00") return "00:00";
+  return calcDurationHHMM(start, end);
+}
+
+function calculateRealisasiTotal(row) {
+  if (String(row?.Status_Kerja || "LEMBUR").toUpperCase() !== "LEMBUR") return "00:00";
+  const base = calcDurationHHMM(row?.Jam_Mulai_Realisasi, row?.Jam_Selesai_Realisasi);
+  return addDurationHHMM(base, getAdditionalDuration(row));
+}
+
+function rememberManualRealisasiDetail(row) {
+  const status = String(row?.Status_Kerja || "").toUpperCase();
+  if (status === "HK" || status === "LEMBUR") {
+    row.Detail_Realisasi_Manual = String(row.Detail_Realisasi_Pekerjaan || row.Detail_Realisasi_Manual || "");
+  } else if (status === "CT" && normalizeSubCutiOption(row.Sub_Cuti) === "Cuti Khusus") {
+    row.Detail_Realisasi_CT_Khusus = String(row.Detail_Realisasi_Pekerjaan || row.Detail_Realisasi_CT_Khusus || "");
+  }
+}
+
 function getTodayStr() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -1484,21 +1541,27 @@ function canAccessMill(user, targetMill) {
   return allowed.includes(String(targetMill).toUpperCase());
 }
 
+function parseAllowedDepartments(departmentValue) {
+  const raw = String(departmentValue || "").trim().toUpperCase();
+  if (!raw) return [];
+  if (raw === "ALL") return ["ALL"];
+  return raw.split(/[,;|]/).map(value => value.trim().toUpperCase()).filter(Boolean);
+}
+
 function canAccessDept(user, targetDept) {
   if (!user || !targetDept) return false;
-  const role = String(user.Role || "").trim();
-  const userDept = String(user.Department || "").trim().toUpperCase();
+  const role = String(user.Role || "").trim().toUpperCase();
+  const allowed = parseAllowedDepartments(user.Department);
   const target = String(targetDept || "").trim().toUpperCase();
 
-  // PJ dan Asisten wajib terikat ke satu Department; nilai ALL tidak boleh membuka semua Department.
-  if (role === "PJ" || role === "Asisten") {
-    if (!userDept || userDept === "ALL") return false;
-    return userDept === target;
+  // PJ dan Asisten hanya dapat mengakses Department yang tertulis eksplisit.
+  // Nilai ALL tetap tidak membuka seluruh Department untuk kedua role ini.
+  if (role === "PJ" || role === "ASISTEN") {
+    return allowed.length > 0 && !allowed.includes("ALL") && allowed.includes(target);
   }
 
-  if (role === "KTU" || role === "MM" || role === "Askep" || role === "Payroll" || role === "Admin") return true;
-  if (!userDept || userDept === "ALL") return false;
-  return userDept === target;
+  if (["KTU", "MM", "ASKEP", "PAYROLL", "ADMIN"].includes(role) || isSuperAdmin(user)) return true;
+  return allowed.length > 0 && !allowed.includes("ALL") && allowed.includes(target);
 }
 
 function isPersonaliaUser(user) {
@@ -2594,10 +2657,11 @@ document.getElementById("btn-open-rencana")?.addEventListener("click", () => {
 
   window.onRencanaWilayahChange = function () {
     const isPersonaliaNonAdmin = isKeraniPersonalia(currentUser);
-    const isAllDept = !isPersonaliaNonAdmin && String(currentUser.Department || "").toUpperCase() === "ALL";
+    const allowedDepartments = parseAllowedDepartments(currentUser.Department);
+    const isAllDept = !isPersonaliaNonAdmin && allowedDepartments.includes("ALL");
     const availableDepts = isPersonaliaNonAdmin
       ? ["KANTOR"]
-      : (isAllDept ? ALL_8_DEPARTMENTS : [String(currentUser.Department || "KANTOR").toUpperCase()]);
+      : (isAllDept ? ALL_8_DEPARTMENTS : allowedDepartments);
 
     const prevDept = deptSel.value;
     deptSel.innerHTML = availableDepts.map(d => `<option value="${d}" ${d === prevDept ? "selected" : ""}>${d}</option>`).join("");
@@ -3209,15 +3273,24 @@ function populateRealisasiFromPlan(idPlan) {
     const isRejected = d.Row_Approval === "Rejected";
     const isNonLembur = st !== "LEMBUR" || isRejected;
     const latestDesc = String(d.Detail_Rencana_Pekerjaan || getDefaultDescByStatus(st)).trim();
+    const subCuti = normalizeSubCutiOption(d.Sub_Cuti || "Cuti Tahunan");
+    const initialDesc = isRejected ? "Ditolak pada Rencana" : latestDesc;
     return {
       ...d,
       Status_Rencana: st,
       Status_Kerja: st,
+      Sub_Cuti: subCuti,
       Detail_Rencana_Pekerjaan: latestDesc,
       Jam_Mulai_Realisasi: isNonLembur ? "00:00" : d.Jam_Mulai_Rencana,
       Jam_Selesai_Realisasi: isNonLembur ? "00:00" : d.Jam_Selesai_Rencana,
+      // Additional hanya dapat dibuat pada Form Realisasi, tidak diwarisi dari Rencana.
+      Addtitional_Mulai: "00:00",
+      Addtitional_Selesai: "00:00",
       Total_Jam_Realisasi: isNonLembur ? "00:00" : d.Total_Jam_Rencana,
-      Detail_Realisasi_Pekerjaan: isRejected ? "Ditolak pada Rencana" : latestDesc,
+      Detail_Realisasi_Pekerjaan: initialDesc,
+      Detail_Realisasi_Manual: (st === "HK" || st === "LEMBUR") ? initialDesc : String(d.Detail_Realisasi_Manual || ""),
+      Detail_Realisasi_CT_Khusus: String(d.Detail_Realisasi_CT_Khusus || ""),
+      Additional_Expanded: false,
       Row_Approval: isRejected ? "Rejected" : "Pending"
     };
   });
@@ -3229,11 +3302,11 @@ window.onRealisasiStatusChange = function (idx, newStatus) {
   const row = modalRealisasiRows[idx];
   if (!row) return;
 
-  if (!row.Status_Rencana) {
-    row.Status_Rencana = row.Status_Kerja || "LEMBUR";
-  }
+  rememberManualRealisasiDetail(row);
+  if (!row.Status_Rencana) row.Status_Rencana = row.Status_Kerja || "LEMBUR";
 
   const nextSt = String(newStatus || "LEMBUR").toUpperCase();
+  const previousStatus = String(row.Status_Kerja || "LEMBUR").toUpperCase();
   const tglRea = document.getElementById("realisasi-tanggal")?.value || getTodayStr();
   const spInfo = getEmployeeSpAndLockStatus(row.EmployeeNo, tglRea);
 
@@ -3244,6 +3317,7 @@ window.onRealisasiStatusChange = function (idx, newStatus) {
       `Status Sanksi: ${spInfo.activeLock.spLabel} • Sisa Kunci: ${spInfo.remainingLockDays} hari (s/d ${formatDateDDMMYYYY(spInfo.activeLock.lockEndIso)}).`
     );
     row.Status_Kerja = "HK";
+    row.Detail_Realisasi_Pekerjaan = row.Detail_Realisasi_Manual || row.Detail_Rencana_Pekerjaan || "";
     renderRealisasiModalRows();
     return;
   }
@@ -3252,56 +3326,79 @@ window.onRealisasiStatusChange = function (idx, newStatus) {
   const qRea = getEmployeeLeaveQuotaSummary(row.EmployeeNo, tglRea);
 
   if (nextSt === "CT") {
-    row.Sub_Cuti = row.Sub_Cuti || "Cuti Tahunan";
+    row.Sub_Cuti = normalizeSubCutiOption(row.Sub_Cuti || "Cuti Tahunan");
     row.SP_Level = "";
     if (row.Sub_Cuti === "Cuti Tahunan" && (!qRea.eligibleCt || qRea.ctRemaining <= 0)) {
       alert(`⚠️ PERINGATAN SALDO HABIS: Kuota Cuti Tahunan ${row.Nama_Karyawan} sudah 0 hari (TMK: ${qRea.tmkStr})!`);
     }
+    row.Detail_Realisasi_Pekerjaan = row.Sub_Cuti === "Cuti Khusus"
+      ? (row.Detail_Realisasi_CT_Khusus || "")
+      : `Batal lembur - ${getDefaultDescByStatus("CT", row.Sub_Cuti)}`;
   } else if (nextSt === "M") {
     row.Sub_Cuti = "";
     row.SP_Level = spInfo.nextSpLabelOnRef;
+    row.Detail_Realisasi_Pekerjaan = getDefaultDescByStatus("M", "Cuti Tahunan", row.SP_Level);
     alert(
       `⚠️ PERINGATAN MANGKIR (M) — WAJIB LAMPIRKAN ${row.SP_Level}!\n\n` +
       `Karyawan: ${row.Nama_Karyawan} (${row.EmployeeNo})\n` +
       `Kunci lembur otomatis selama ${spInfo.nextSpLevelOnRef} bulan setelah disetujui.`
     );
-  } else {
+  } else if (["S", "ITD", "P1"].includes(nextSt)) {
     row.Sub_Cuti = "";
     row.SP_Level = "";
+    row.Detail_Realisasi_Pekerjaan = getDefaultDescByStatus(nextSt);
     if (nextSt === "ITD" && qRea.itdRemaining <= 0) {
       alert(`⚠️ PERINGATAN SALDO HABIS: Kuota ITD ${row.Nama_Karyawan} sudah 0 hari (TMK: ${qRea.tmkStr})!`);
     }
+  } else if (nextSt === "HK" || nextSt === "LEMBUR") {
+    row.Sub_Cuti = "";
+    row.SP_Level = "";
+    // HK dan LEMBUR memakai satu detail manual yang melekat pada karyawan.
+    row.Detail_Realisasi_Pekerjaan = row.Detail_Realisasi_Manual || row.Detail_Rencana_Pekerjaan || "";
   }
 
   if (nextSt !== "LEMBUR") {
     row.Jam_Mulai_Realisasi = "00:00";
     row.Jam_Selesai_Realisasi = "00:00";
     row.Total_Jam_Realisasi = "00:00";
-
-    const defaultDesc = nextSt === "HK"
-      ? "Batal lembur - Kerja normal (HK)"
-      : `Batal lembur - ${getDefaultDescByStatus(nextSt, row.Sub_Cuti, row.SP_Level || spInfo.nextSpLabelOnRef) || nextSt}`;
-    row.Detail_Realisasi_Pekerjaan = defaultDesc;
   } else {
-    if (row.Jam_Mulai_Realisasi === "00:00") row.Jam_Mulai_Realisasi = row.Jam_Mulai_Rencana !== "00:00" ? row.Jam_Mulai_Rencana : "";
-    if (row.Jam_Selesai_Realisasi === "00:00") row.Jam_Selesai_Realisasi = row.Jam_Selesai_Rencana !== "00:00" ? row.Jam_Selesai_Rencana : "";
-    if (String(row.Detail_Realisasi_Pekerjaan || "").startsWith("Batal lembur -")) {
-      row.Detail_Realisasi_Pekerjaan = row.Detail_Rencana_Pekerjaan || "";
+    if (previousStatus !== "LEMBUR" || row.Jam_Mulai_Realisasi === "00:00") {
+      row.Jam_Mulai_Realisasi = row.Jam_Mulai_Rencana && row.Jam_Mulai_Rencana !== "00:00" ? row.Jam_Mulai_Rencana : "00:00";
     }
+    if (previousStatus !== "LEMBUR" || row.Jam_Selesai_Realisasi === "00:00") {
+      row.Jam_Selesai_Realisasi = row.Jam_Selesai_Rencana && row.Jam_Selesai_Rencana !== "00:00" ? row.Jam_Selesai_Rencana : "00:00";
+    }
+    if (row.Addtitional_Mulai === undefined) row.Addtitional_Mulai = "00:00";
+    if (row.Addtitional_Selesai === undefined) row.Addtitional_Selesai = "00:00";
+    row.Total_Jam_Realisasi = calculateRealisasiTotal(row);
   }
 
+  if (nextSt === "HK" || nextSt === "LEMBUR") {
+    row.Detail_Realisasi_Manual = String(row.Detail_Realisasi_Pekerjaan || "");
+  }
   renderRealisasiModalRows();
 };
 
 window.onRealisasiSubCutiChange = function (idx, newSub) {
   const row = modalRealisasiRows[idx];
   if (!row) return;
-  row.Sub_Cuti = newSub;
-  if (newSub !== "Cuti Khusus") {
-    row.Detail_Realisasi_Pekerjaan = `Batal lembur - ${getDefaultDescByStatus("CT", newSub)}`;
-  } else if (String(row.Detail_Realisasi_Pekerjaan || "").startsWith("Batal lembur -")) {
-    row.Detail_Realisasi_Pekerjaan = "";
+  rememberManualRealisasiDetail(row);
+  row.Sub_Cuti = normalizeSubCutiOption(newSub);
+  if (row.Sub_Cuti === "Cuti Khusus") {
+    row.Detail_Realisasi_Pekerjaan = row.Detail_Realisasi_CT_Khusus || "";
+  } else {
+    row.Detail_Realisasi_Pekerjaan = `Batal lembur - ${getDefaultDescByStatus("CT", row.Sub_Cuti)}`;
   }
+  renderRealisasiModalRows();
+};
+
+window.toggleAdditionalLembur = function (idx) {
+  const row = modalRealisasiRows[idx];
+  if (!row || String(row.Status_Kerja || "").toUpperCase() !== "LEMBUR") return;
+  row.Additional_Expanded = !row.Additional_Expanded;
+  if (row.Addtitional_Mulai === undefined) row.Addtitional_Mulai = "00:00";
+  if (row.Addtitional_Selesai === undefined) row.Addtitional_Selesai = "00:00";
+  row.Total_Jam_Realisasi = calculateRealisasiTotal(row);
   renderRealisasiModalRows();
 };
 
@@ -3333,9 +3430,10 @@ function renderRealisasiModalRows() {
       return `<option value="${opt.code}" ${st === opt.code ? "selected" : ""} ${lockDisabled}>${opt.label}${lockSuffix}</option>`;
     }).join("");
 
+    r.Sub_Cuti = normalizeSubCutiOption(r.Sub_Cuti || "Cuti Tahunan");
     const subCutiHtml = st === "CT"
       ? `<select style="display:block;width:100%;max-width:210px;margin-top:5px;padding:4px 6px;font-size:0.8rem;" onchange="onRealisasiSubCutiChange(${idx}, this.value)">
-          ${CUTI_SUB_OPTIONS.map(c => `<option value="${c}" ${(r.Sub_Cuti || "Cuti Tahunan") === c ? "selected" : ""}>${c}</option>`).join("")}
+          ${CUTI_SUB_OPTIONS.map(c => `<option value="${c}" ${r.Sub_Cuti === c ? "selected" : ""}>${c}</option>`).join("")}
         </select>`
       : "";
 
@@ -3376,13 +3474,32 @@ function renderRealisasiModalRows() {
             oninput="handleQuickTimeMask(this)"
             onblur="finalizeReaQuickTime(this, ${idx}, 'Jam_Selesai_Realisasi')" />
         </td>
-        <td><strong>${r.Total_Jam_Realisasi}</strong></td>
+        <td><strong>${String(r.Status_Kerja || "LEMBUR").toUpperCase() === "LEMBUR" ? calculateRealisasiTotal(r) : (r.Total_Jam_Realisasi || "00:00")}</strong></td>
+        <td style="min-width:230px;vertical-align:top;">
+          ${st === "LEMBUR" ? `
+            <button type="button" class="btn btn-sm btn-secondary additional-overtime-toggle" onclick="toggleAdditionalLembur(${idx})">
+              <span aria-hidden="true">${r.Additional_Expanded ? "−" : "+"}</span> Additional Lembur <small>(Opsional)</small>
+            </button>
+            <div class="additional-overtime-fields ${r.Additional_Expanded ? "" : "hidden"}">
+              <div class="additional-overtime-grid">
+                <label>JAM MULAI
+                  <input type="text" inputmode="numeric" maxlength="5" placeholder="__:__" value="${escapeHtml(r.Addtitional_Mulai || "00:00")}" onfocus="this.select()" oninput="handleQuickTimeMask(this)" onblur="finalizeReaQuickTime(this, ${idx}, 'Addtitional_Mulai')" />
+                </label>
+                <label>JAM SELESAI
+                  <input type="text" inputmode="numeric" maxlength="5" placeholder="__:__" value="${escapeHtml(r.Addtitional_Selesai || "00:00")}" onfocus="this.select()" oninput="handleQuickTimeMask(this)" onblur="finalizeReaQuickTime(this, ${idx}, 'Addtitional_Selesai')" />
+                </label>
+                <label>TOTAL JAM
+                  <strong class="additional-overtime-total">${getAdditionalDuration(r)}</strong>
+                </label>
+              </div>
+            </div>` : `<span class="text-muted">-</span>`}
+        </td>
         <td>
           <input type="text"
             value="${safeDesc}"
             ${isDetailEditable ? "required placeholder='Wajib isi detail pekerjaan aktual...'" : "placeholder='Keterangan status / alasan batal...'"}
             style="width:100%;min-width:190px;${!isDetailEditable ? "background:#f8fafc;" : ""}"
-            oninput="modalRealisasiRows[${idx}].Detail_Realisasi_Pekerjaan = this.value" />
+            oninput="modalRealisasiRows[${idx}].Detail_Realisasi_Pekerjaan = this.value; if (['HK','LEMBUR'].includes(String(modalRealisasiRows[${idx}].Status_Kerja || '').toUpperCase())) modalRealisasiRows[${idx}].Detail_Realisasi_Manual = this.value; else if (String(modalRealisasiRows[${idx}].Status_Kerja || '').toUpperCase() === 'CT' && normalizeSubCutiOption(modalRealisasiRows[${idx}].Sub_Cuti) === 'Cuti Khusus') modalRealisasiRows[${idx}].Detail_Realisasi_CT_Khusus = this.value" />
         </td>
       </tr>
     `;
@@ -3390,11 +3507,10 @@ function renderRealisasiModalRows() {
 }
 
 window.updateReaTime = function (idx, field, val) {
-  modalRealisasiRows[idx][field] = val;
-  modalRealisasiRows[idx].Total_Jam_Realisasi = calcDurationHHMM(
-    modalRealisasiRows[idx].Jam_Mulai_Realisasi,
-    modalRealisasiRows[idx].Jam_Selesai_Realisasi
-  );
+  const row = modalRealisasiRows[idx];
+  if (!row) return;
+  row[field] = val;
+  row.Total_Jam_Realisasi = calculateRealisasiTotal(row);
   renderRealisasiModalRows();
 };
 
@@ -3446,6 +3562,22 @@ document.getElementById("form-realisasi")?.addEventListener("submit", async (e) 
 
   for (const r of modalRealisasiRows) {
     const st = r.Status_Kerja || "LEMBUR";
+    if (st === "LEMBUR") {
+      const addStart = String(r.Addtitional_Mulai || "00:00").trim() || "00:00";
+      const addEnd = String(r.Addtitional_Selesai || "00:00").trim() || "00:00";
+      const hasAdditional = addStart !== "00:00" || addEnd !== "00:00";
+      if (hasAdditional && (!isValidTimeHHMM(addStart) || !isValidTimeHHMM(addEnd))) {
+        alert(`Jam Additional Lembur wajib diisi lengkap dan valid untuk ${r.Nama_Karyawan}.`);
+        return;
+      }
+      r.Addtitional_Mulai = addStart;
+      r.Addtitional_Selesai = addEnd;
+      r.Total_Jam_Realisasi = calculateRealisasiTotal(r);
+    } else {
+      r.Addtitional_Mulai = "00:00";
+      r.Addtitional_Selesai = "00:00";
+      r.Total_Jam_Realisasi = "00:00";
+    }
     if (requiresMandatoryWorkDetail(st, r.Sub_Cuti) && !String(r.Detail_Realisasi_Pekerjaan || "").trim()) {
       alert(`Detail Pekerjaan Aktual wajib diisi untuk ${r.Nama_Karyawan} (Status: ${st})!`);
       return;
@@ -3630,8 +3762,7 @@ window.openDetailModal = async function (type, docId) {
   const isApproverAbovePj = canApproveCurrentStage;
 
   const initialSt = getInitialPendingStatus(item.Department);
-  const isOwnDept = String(currentUser.Department || "").toUpperCase() === "ALL" ||
-                    String(item.Department).toUpperCase() === String(currentUser.Department).toUpperCase();
+  const isOwnDept = canAccessDept(currentUser, item.Department);
   const isUnlockedByPayroll = isPlanRevisionUnlocked(item.ID_Rencana);
   const editPermission = isPlan ? "rencana.edit" : "realisasi.edit";
   const canPjEdit = hasPermission(editPermission, { mill: item.Mill_Code, department: item.Department }) && isOwnDept && st === initialSt;
@@ -3643,6 +3774,13 @@ window.openDetailModal = async function (type, docId) {
   activeDetailEditRows = JSON.parse(JSON.stringify(item.Details || []));
   activeDetailEditRows.forEach(r => {
     if (!r.Row_Approval) r.Row_Approval = "Pending";
+    if (!isPlan) {
+      r.Addtitional_Mulai = r.Addtitional_Mulai || "00:00";
+      r.Addtitional_Selesai = r.Addtitional_Selesai || "00:00";
+      if (String(r.Status_Kerja || "LEMBUR").toUpperCase() === "LEMBUR") {
+        r.Total_Jam_Realisasi = calculateRealisasiTotal(r);
+      }
+    }
   });
 
   document.getElementById("modal-detail-title").innerText = `${type}: ${docId} — Status: ${st}`;
@@ -3705,6 +3843,7 @@ window.openDetailModal = async function (type, docId) {
           <td>${isEditable ? `<input type="text" inputmode="numeric" maxlength="5" style="width:76px;text-align:center;" value="${d[startField]}" oninput="handleQuickTimeMask(this)" onblur="updateDetailEditTime(${i}, '${startField}', '${endField}', '${totalField}', this)" />` : d[startField]}</td>
           <td>${isEditable ? `<input type="text" inputmode="numeric" maxlength="5" style="width:76px;text-align:center;" value="${d[endField]}" oninput="handleQuickTimeMask(this)" onblur="updateDetailEditTime(${i}, '${endField}', '${endField}', '${totalField}', this)" />` : d[endField]}</td>
           <td><strong id="det-tot-${i}">${d[totalField]}</strong></td>
+          ${isPlan ? "" : `<td style="white-space:nowrap;">${escapeHtml(d.Addtitional_Mulai || "00:00")} – ${escapeHtml(d.Addtitional_Selesai || "00:00")}</td>`}
           <td style="min-width:240px;">${isEditable ? `<input type="text" class="detail-edit-desc-input" data-idx="${i}" style="min-width:230px;" value="${safeDesc}" oninput="updateDetailEditDesc(${i}, '${descField}', this.value)" />` : (currentDesc || "-")}</td>
           ${rowActionCol}
         </tr>
@@ -3841,6 +3980,7 @@ window.openDetailModal = async function (type, docId) {
               <th>Jam Mulai</th>
               <th>Jam Selesai</th>
               <th>Total (JJ:MM)</th>
+              ${isPlan ? "" : "<th>Additional Lembur</th>"}
               <th>Detail Pekerjaan</th>
               <th>${isApproverAbovePj ? "Approve / Reject Nama" : "Status Baris"}</th>
             </tr>
@@ -3866,7 +4006,9 @@ window.openDetailModal = async function (type, docId) {
     activeDetailEditRows[idx][changedField] = formatted;
     const startField = isPlan ? "Jam_Mulai_Rencana" : "Jam_Mulai_Realisasi";
     const dur = calcDurationHHMM(activeDetailEditRows[idx][startField], activeDetailEditRows[idx][endField]);
-    activeDetailEditRows[idx][totalField] = dur;
+    activeDetailEditRows[idx][totalField] = isPlan
+      ? dur
+      : addDurationHHMM(dur, getAdditionalDuration(activeDetailEditRows[idx]));
     renderDetailEditor();
   };
 
@@ -3996,6 +4138,9 @@ window.saveRevisionOnly = async function (type, docId) {
         activeDetailEditRows[i].Detail_Rencana_Pekerjaan = cleanText;
       } else {
         activeDetailEditRows[i].Detail_Realisasi_Pekerjaan = cleanText;
+        const st = String(activeDetailEditRows[i].Status_Kerja || "").toUpperCase();
+        if (st === "HK" || st === "LEMBUR") activeDetailEditRows[i].Detail_Realisasi_Manual = cleanText;
+        else if (st === "CT" && normalizeSubCutiOption(activeDetailEditRows[i].Sub_Cuti) === "Cuti Khusus") activeDetailEditRows[i].Detail_Realisasi_CT_Khusus = cleanText;
       }
     }
   });
@@ -4026,6 +4171,9 @@ window.processApproval = async function (type, docId, nextStatus, stage) {
         activeDetailEditRows[i].Detail_Rencana_Pekerjaan = cleanText;
       } else {
         activeDetailEditRows[i].Detail_Realisasi_Pekerjaan = cleanText;
+        const st = String(activeDetailEditRows[i].Status_Kerja || "").toUpperCase();
+        if (st === "HK" || st === "LEMBUR") activeDetailEditRows[i].Detail_Realisasi_Manual = cleanText;
+        else if (st === "CT" && normalizeSubCutiOption(activeDetailEditRows[i].Sub_Cuti) === "Cuti Khusus") activeDetailEditRows[i].Detail_Realisasi_CT_Khusus = cleanText;
       }
     }
   });
@@ -4052,7 +4200,9 @@ window.processApproval = async function (type, docId, nextStatus, stage) {
       copy.Total_Jam_Rencana = calcDurationHHMM(copy.Jam_Mulai_Rencana, copy.Jam_Selesai_Rencana);
     } else {
       copy.Detail_Realisasi_Pekerjaan = String(copy.Detail_Realisasi_Pekerjaan || "").trim();
-      copy.Total_Jam_Realisasi = calcDurationHHMM(copy.Jam_Mulai_Realisasi, copy.Jam_Selesai_Realisasi);
+      copy.Addtitional_Mulai = copy.Addtitional_Mulai || "00:00";
+      copy.Addtitional_Selesai = copy.Addtitional_Selesai || "00:00";
+      copy.Total_Jam_Realisasi = calculateRealisasiTotal(copy);
     }
     if (!isFinalStep && copy.Row_Approval === "Approved") {
       copy.Row_Approval = "Pending";
@@ -4125,10 +4275,12 @@ window.processApproval = async function (type, docId, nextStatus, stage) {
           Jam_Selesai_Rencana: planDetailMatch ? planDetailMatch.Jam_Selesai_Rencana : d.Jam_Selesai_Rencana,
           Detail_Rencana_Pekerjaan: planDetailMatch ? planDetailMatch.Detail_Rencana_Pekerjaan : d.Detail_Rencana_Pekerjaan,
           Total_Jam_Rencana: planDetailMatch ? planDetailMatch.Total_Jam_Rencana : d.Total_Jam_Rencana,
-          Jam_Mulai_Realisasi: d.Jam_Mulai_Realisasi,
-          Jam_Selesai_Realisasi: d.Jam_Selesai_Realisasi,
+          Jam_Mulai_Realisasi: d.Jam_Mulai_Realisasi || "00:00",
+          Jam_Selesai_Realisasi: d.Jam_Selesai_Realisasi || "00:00",
+          Addtitional_Mulai: d.Addtitional_Mulai || "00:00",
+          Addtitional_Selesai: d.Addtitional_Selesai || "00:00",
           Detail_Realisasi_Pekerjaan: buildDetailRealisasiExcel(d),
-          Total_Jam_Realisasi: d.Total_Jam_Realisasi,
+          Total_Jam_Realisasi: calculateRealisasiTotal(d),
           Jam_Mulai_Olah: rea.Jam_Mulai_Olah || "-",
           Jam_Selesai_Olah: rea.Jam_Selesai_Olah || "-",
           Jam_Operasional: rea.Jam_Operasional || "-",
@@ -4405,17 +4557,24 @@ function buildHrmsRealizationExportRows(filters) {
     realizationDetails.forEach(d => {
       if (isHrmsRejectedDetail(d)) return;
       const planDetail = findHrmsDetailByEmployee(plan?.Details, d.EmployeeNo);
-      // Data realisasi harus berasal dari karyawan yang juga tercantum pada Rencana Final.
       if (!planDetail || isHrmsRejectedDetail(planDetail)) return;
       rows.push([
         d.EmployeeNo || "",
         d.Nama_Karyawan || planDetail.Nama_Karyawan || "",
-        rea.Mill_Code || "",
-        rea.Tanggal_Lembur || "",
-        d.Jam_Mulai_Realisasi || "",
-        d.Jam_Selesai_Realisasi || "",
-        d.Total_Jam_Realisasi || "",
-        d.Detail_Realisasi_Pekerjaan || ""
+        rea.Department || plan.Department || "",
+        d.Position || planDetail.Position || "",
+        d.Code || planDetail.Code || "",
+        rea.Mill_Code || plan.Mill_Code || "",
+        planDetail.Jam_Mulai_Rencana || d.Jam_Mulai_Rencana || "00:00",
+        planDetail.Jam_Selesai_Rencana || d.Jam_Selesai_Rencana || "00:00",
+        planDetail.Detail_Rencana_Pekerjaan || d.Detail_Rencana_Pekerjaan || "",
+        planDetail.Total_Jam_Rencana || d.Total_Jam_Rencana || "00:00",
+        d.Jam_Mulai_Realisasi || "00:00",
+        d.Jam_Selesai_Realisasi || "00:00",
+        d.Addtitional_Mulai || "00:00",
+        d.Addtitional_Selesai || "00:00",
+        d.Detail_Realisasi_Pekerjaan || "",
+        calculateRealisasiTotal(d)
       ]);
     });
   });
@@ -4423,39 +4582,9 @@ function buildHrmsRealizationExportRows(filters) {
 }
 
 function buildHrmsCombinedExportRows(filters) {
-  const rows = [];
-  const finalRealisasi = getHrmsFinalRealizationDocuments(filters);
-
-  getHrmsFinalPlanDocuments(filters).forEach(plan => {
-    const matchingRealizations = finalRealisasi
-      .filter(r => r.ID_Rencana === plan.ID_Rencana)
-      .sort((a, b) => String(b.Updated_At || b.Created_At || "").localeCompare(String(a.Updated_At || a.Created_At || "")));
-    const rea = matchingRealizations[0];
-    if (!rea) return; // Pilihan Keduanya: wajib Rencana dan Realisasi sama-sama final.
-
-    const planDetails = Array.isArray(plan.Details) ? plan.Details : [];
-    const realizationDetails = Array.isArray(rea.Details) ? rea.Details : [];
-    planDetails.forEach(pd => {
-      if (isHrmsRejectedDetail(pd)) return;
-      const rd = findHrmsDetailByEmployee(realizationDetails, pd.EmployeeNo);
-      if (!rd || isHrmsRejectedDetail(rd)) return;
-      rows.push([
-        pd.EmployeeNo || rd.EmployeeNo || "",
-        pd.Nama_Karyawan || rd.Nama_Karyawan || "",
-        plan.Mill_Code || rea.Mill_Code || "",
-        plan.Tanggal_Lembur || rea.Tanggal_Lembur || "",
-        pd.Jam_Mulai_Rencana || "",
-        pd.Jam_Selesai_Rencana || "",
-        pd.Total_Jam_Rencana || "",
-        pd.Detail_Rencana_Pekerjaan || "",
-        rd.Jam_Mulai_Realisasi || "",
-        rd.Jam_Selesai_Realisasi || "",
-        rd.Total_Jam_Realisasi || "",
-        rd.Detail_Realisasi_Pekerjaan || ""
-      ]);
-    });
-  });
-  return rows;
+  // Format Realisasi Final/Keduanya sama-sama satu baris per karyawan,
+  // dengan data Rencana dan Realisasi serta dua kolom sesi Additional.
+  return buildHrmsRealizationExportRows(filters);
 }
 
 function downloadHrmsXls(headers, rows, sheetName, fileName, columnWidths) {
@@ -4500,19 +4629,22 @@ function runHrmsExport(mode) {
       downloadHrmsXls(headers, rows, "Rencana Final", `HRMS_Rencana_Final_${suffix}.xls`, [18, 28, 16, 16, 18, 20, 18, 48]);
     } else if (mode === "realisasi") {
       const headers = [
-        "NIK", "NAMA", "KODE WILAYAH", "TANGGAL REALISASI",
-        "JAM MULAI REALISASI", "JAM SELESAI REALISASI", "TOTAL JAM REALISASI", "DETAIL PEKERJAAN REALISASI"
+        "EmployeeNo", "Nama_Karyawan", "Department", "Position", "Code", "Mill_Code",
+        "Jam_Mulai_Rencana", "Jam_Selesai_Rencana", "Detail_Rencana_Pekerjaan", "Total_Jam_Rencana",
+        "Jam_Mulai_Realisasi", "Jam_Selesai_Realisasi", "Addtitional_Mulai", "Addtitional_Selesai",
+        "Detail_Realisasi_Pekerjaan", "Total_Jam_Realisasi"
       ];
       const rows = buildHrmsRealizationExportRows(filters);
-      downloadHrmsXls(headers, rows, "Realisasi Final", `HRMS_Realisasi_Final_${suffix}.xls`, [18, 28, 16, 18, 20, 22, 20, 48]);
+      downloadHrmsXls(headers, rows, "Realisasi Final", `HRMS_Realisasi_Final_${suffix}.xls`, [20, 28, 16, 18, 12, 12, 18, 18, 42, 18, 20, 20, 18, 18, 42, 18]);
     } else if (mode === "keduanya") {
       const headers = [
-        "NIK", "NAMA", "KODE WILAYAH", "TANGGAL LEMBUR",
-        "JAM MULAI RENCANA", "JAM SELESAI RENCANA", "TOTAL JAM RENCANA", "DETAIL PEKERJAAN RENCANA",
-        "JAM MULAI REALISASI", "JAM SELESAI REALISASI", "TOTAL JAM REALISASI", "DETAIL PEKERJAAN REALISASI"
+        "EmployeeNo", "Nama_Karyawan", "Department", "Position", "Code", "Mill_Code",
+        "Jam_Mulai_Rencana", "Jam_Selesai_Rencana", "Detail_Rencana_Pekerjaan", "Total_Jam_Rencana",
+        "Jam_Mulai_Realisasi", "Jam_Selesai_Realisasi", "Addtitional_Mulai", "Addtitional_Selesai",
+        "Detail_Realisasi_Pekerjaan", "Total_Jam_Realisasi"
       ];
       const rows = buildHrmsCombinedExportRows(filters);
-      downloadHrmsXls(headers, rows, "Rencana+Realisasi", `HRMS_Rencana_dan_Realisasi_Final_${suffix}.xls`, [18, 28, 16, 16, 18, 20, 18, 44, 20, 22, 20, 44]);
+      downloadHrmsXls(headers, rows, "Rencana+Realisasi", `HRMS_Rencana_dan_Realisasi_Final_${suffix}.xls`, [20, 28, 16, 18, 12, 12, 18, 18, 42, 18, 20, 20, 18, 18, 42, 18]);
     }
   } catch (err) {
     console.error("Export HRMS gagal:", err);
@@ -4622,8 +4754,9 @@ window.renderApprovedTable = function () {
     const allowedMills = parseAllowedMills(currentUser.Mill_Code);
     const mills = allowedMills.includes("ALL") ? ALL_20_MILLS : allowedMills;
 
-    const isAllDept = String(currentUser.Department || "").toUpperCase() === "ALL" || isPersonaliaUser(currentUser) || ["KTU", "MM", "Askep", "Payroll"].includes(currentUser.Role);
-    const depts = isAllDept ? ALL_8_DEPARTMENTS : [String(currentUser.Department).toUpperCase()];
+    const allowedDepartments = parseAllowedDepartments(currentUser.Department);
+    const isAllDept = allowedDepartments.includes("ALL") || isPersonaliaUser(currentUser) || ["KTU", "MM", "Askep", "Payroll", "Admin"].includes(currentUser.Role);
+    const depts = isAllDept ? ALL_8_DEPARTMENTS : allowedDepartments;
 
     millSel.innerHTML = (mills.length > 1 ? `<option value="ALL">Semua Mill (${mills.length} Mill)</option>` : "") +
       mills.map(m => `<option value="${m}" ${m === curMill ? "selected" : ""}>${m}</option>`).join("");
@@ -4647,7 +4780,7 @@ window.renderApprovedTable = function () {
   if (!tbody) return;
 
   if (rows.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="20" style="text-align:center;color:#64748b;padding:20px;">Belum ada data Approved SPPL pada filter ini.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="22" style="text-align:center;color:#64748b;padding:20px;">Belum ada data Approved SPPL pada filter ini.</td></tr>`;
     return;
   }
 
@@ -4665,6 +4798,8 @@ window.renderApprovedTable = function () {
       <td>${r.Detail_Rencana_Pekerjaan}</td>
       <td>${r.Jam_Mulai_Realisasi}</td>
       <td>${r.Jam_Selesai_Realisasi}</td>
+      <td>${r.Addtitional_Mulai || "00:00"}</td>
+      <td>${r.Addtitional_Selesai || "00:00"}</td>
       <td><strong>${r.Total_Jam_Realisasi}</strong></td>
       <td>${r.Detail_Realisasi_Pekerjaan}</td>
       <td>${r.Jam_Mulai_Olah} - ${r.Jam_Selesai_Olah} (<strong>${r.Jam_Operasional}</strong>)</td>
@@ -4699,7 +4834,7 @@ document.getElementById("btn-export-excel")?.addEventListener("click", () => {
     "ID_Approved", "Tanggal_Lembur", "EmployeeNo", "Nama_Karyawan",
     "Department", "Position", "Code", "Mill_Code",
     "Jam_Mulai_Rencana", "Jam_Selesai_Rencana", "Detail_Rencana_Pekerjaan", "Total_Jam_Rencana",
-    "Jam_Mulai_Realisasi", "Jam_Selesai_Realisasi", "Detail_Realisasi_Pekerjaan", "Total_Jam_Realisasi",
+    "Jam_Mulai_Realisasi", "Jam_Selesai_Realisasi", "Addtitional_Mulai", "Addtitional_Selesai", "Detail_Realisasi_Pekerjaan", "Total_Jam_Realisasi",
     "Jam_Mulai_Olah", "Jam_Selesai_Olah", "Jam_Operasional",
     "Jam_Mulai_Shift", "Jam_Selesai_Shift",
     "Status_NPH", "Jam_Mulai_NPH", "Jam_Selesai_NPH", "Total_Jam_NPH",
@@ -4735,8 +4870,10 @@ document.getElementById("btn-export-excel")?.addEventListener("click", () => {
       Total_Jam_Rencana: r.Total_Jam_Rencana,
       Jam_Mulai_Realisasi: r.Jam_Mulai_Realisasi,
       Jam_Selesai_Realisasi: r.Jam_Selesai_Realisasi,
+      Addtitional_Mulai: r.Addtitional_Mulai || "00:00",
+      Addtitional_Selesai: r.Addtitional_Selesai || "00:00",
       Detail_Realisasi_Pekerjaan: detailRealisasiFinal,
-      Total_Jam_Realisasi: r.Total_Jam_Realisasi,
+      Total_Jam_Realisasi: String(enrichedRow.Status_Kerja || "LEMBUR").toUpperCase() === "LEMBUR" ? calculateRealisasiTotal(enrichedRow) : (r.Total_Jam_Realisasi || "00:00"),
       Jam_Mulai_Olah: r.Jam_Mulai_Olah,
       Jam_Selesai_Olah: r.Jam_Selesai_Olah,
       Jam_Operasional: r.Jam_Operasional,
@@ -4982,9 +5119,9 @@ document.getElementById("btn-export-pdf")?.addEventListener("click", () => {
           <td class="c-center">${escapeHTML(r.Jam_Selesai_Rencana || "00:00")}</td>
           <td class="c-center">${escapeHTML(r.Total_Jam_Rencana || "00:00")}</td>
           <td class="c-left">${escapeHTML(buildDetailRealisasiExcel(r))}</td>
-          <td class="c-center">${escapeHTML(r.Jam_Mulai_Realisasi || "00:00")}</td>
-          <td class="c-center">${escapeHTML(r.Jam_Selesai_Realisasi || "00:00")}</td>
-          <td class="c-center">${escapeHTML(r.Total_Jam_Realisasi || "00:00")}</td>
+          <td class="c-center pdf-session-cell"><div>${escapeHTML(r.Jam_Mulai_Realisasi || "00:00")}</div>${(r.Addtitional_Mulai && (r.Addtitional_Mulai !== "00:00" || (r.Addtitional_Selesai && r.Addtitional_Selesai !== "00:00"))) ? `<div class="pdf-additional-time">${escapeHTML(r.Addtitional_Mulai)}</div>` : ""}</td>
+          <td class="c-center pdf-session-cell"><div>${escapeHTML(r.Jam_Selesai_Realisasi || "00:00")}</div>${(r.Addtitional_Mulai && (r.Addtitional_Mulai !== "00:00" || (r.Addtitional_Selesai && r.Addtitional_Selesai !== "00:00"))) ? `<div class="pdf-additional-time">${escapeHTML(r.Addtitional_Selesai || "00:00")}</div>` : ""}</td>
+          <td class="c-center pdf-total-cell">${escapeHTML(String(r.Status_Kerja || "LEMBUR").toUpperCase() === "LEMBUR" ? calculateRealisasiTotal(r) : (r.Total_Jam_Realisasi || "00:00"))}</td>
         </tr>`).join("");
 
       const signaturesHtml = isLastPageForDate ? `
@@ -5050,6 +5187,9 @@ document.getElementById("btn-export-pdf")?.addEventListener("click", () => {
   .sppl-table th, .sppl-table td { border: 1px solid #000; padding: 2px 4px; font-size: 8.8px; word-wrap: break-word; overflow-wrap: break-word; }
   .sppl-table thead th { font-weight: 700; text-align: center; background: #fff; }
   .sppl-table tr { page-break-inside: avoid; break-inside: avoid; }
+  .pdf-session-cell { vertical-align: middle; line-height: 1.45; }
+  .pdf-additional-time { border-top: 1px dotted #777; margin-top: 2px; padding-top: 2px; }
+  .pdf-total-cell { vertical-align: middle !important; font-weight: 700; }
   .group-header { font-size: 9.3px; border-bottom: 1.5px solid #000 !important; }
   .divider-col { border-left: 1.5px solid #000 !important; }
   .c-center { text-align: center; } .c-left { text-align: left; }
@@ -6387,7 +6527,9 @@ async function loadAdminUsersAndSessions() {
   if (deptListEl && Array.isArray(masterEmployees)) {
     const uniqDepts = [...new Set(masterEmployees.map(e => String(e.Department || "").trim().toUpperCase()).filter(Boolean))].sort();
     deptListEl.innerHTML = `<option value="ALL">Semua Department (ALL)</option>` +
-      uniqDepts.map(d => `<option value="${d}">${d}</option>`).join("");
+      uniqDepts.map(d => `<option value="${d}">${d}</option>`).join("") +
+      `<option value="PROSES 1,KCP">Asisten Proses 1 + KCP</option>` +
+      `<option value="PROSES 2,KCP">Asisten Proses 2 + KCP</option>`;
   }
 
   const usersSnap = await get(ref(db, "Users"));
@@ -6565,6 +6707,73 @@ window.adminSetAccountStatus = async function (encodedUserId, desiredStatus) {
       : `Akun ${userId} berhasil dinonaktifkan dan sesi aktifnya dicabut.`);
   } catch (err) {
     alert("Gagal mengubah status akun: " + err.message);
+  }
+};
+
+
+window.setAllUserAccountsStatus = async function (desiredStatus) {
+  if (!canRunBulkAccountAction() || !requirePermission("admin.sessions.view", "Hanya Payroll, Admin, dan Super Admin yang dapat menjalankan tindakan massal.")) return;
+  const status = desiredStatus === "Aktif" ? "Aktif" : "Tidak Aktif";
+  let usersSnap;
+  try {
+    usersSnap = await get(ref(db, "Users"));
+  } catch (readError) {
+    console.error("Tidak dapat membaca daftar akun untuk tindakan massal:", readError);
+    alert(`Gagal membaca daftar akun: ${readError?.message || readError}`);
+    return;
+  }
+  if (!usersSnap.exists()) return alert("Data Users tidak ditemukan di Firebase.");
+  const usersObj = usersSnap.val() || {};
+  const eligible = Object.entries(usersObj).filter(([key, user]) => {
+    const normalized = { ...user, User_ID: user?.User_ID || key };
+    return !isProtectedBulkAccount(normalized);
+  });
+  if (!eligible.length) return alert("Tidak ada akun pengguna biasa yang memenuhi tindakan massal.");
+
+  const countAlready = eligible.filter(([, user]) => String(user.Status_Aktif || "Aktif") === status).length;
+  const countChange = eligible.length - countAlready;
+  const actionText = status === "Aktif" ? "mengaktifkan kembali" : "menonaktifkan";
+  const confirmText = status === "Aktif"
+    ? `Aktifkan kembali SEMUA ${eligible.length} akun pengguna biasa? Akun yang sebelumnya dinonaktifkan secara individual juga akan aktif kembali. Payroll, Admin, dan Super Admin tetap tidak berubah.`
+    : `Nonaktifkan SEMUA ${eligible.length} akun pengguna biasa? Seluruh perangkat yang masih login akan dikeluarkan. Payroll, Admin, dan Super Admin tetap dapat mengakses aplikasi.`;
+  if (!confirm(confirmText)) return;
+
+  try {
+    const now = new Date().toISOString();
+    const updates = {};
+    eligible.forEach(([key, user]) => {
+      const uidKey = sanitizeKey(user?.User_ID || key);
+      updates[`Users/${uidKey}/Status_Aktif`] = status;
+      updates[`Users/${uidKey}/Status_Updated_At`] = now;
+      updates[`Users/${uidKey}/Status_Updated_By`] = currentUser?.User_ID || "";
+      if (status === "Tidak Aktif") {
+        updates[`Active_Sessions/${uidKey}`] = null;
+        updates[`Connection_Sessions/${uidKey}`] = null;
+      }
+    });
+    await update(ref(db), updates);
+
+    // Cerminkan status untuk seluruh akun di Sheet Users melalui satu aksi backend.
+    if (GOOGLE_SHEETS_WEBHOOK_URL && GOOGLE_SHEETS_WEBHOOK_URL.startsWith("https://")) {
+      await fetch(GOOGLE_SHEETS_WEBHOOK_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
+        body: JSON.stringify({
+          action: "updateAllUserStatuses", status,
+          actorUserId: currentUser?.User_ID || "",
+          actorName: currentUser?.Nama_Lengkap || currentUser?.User_ID || "",
+          updatedAt: now
+        })
+      });
+    }
+
+    await loadAdminUsersAndSessions();
+    alert(`${eligible.length} akun pengguna biasa berhasil ${actionText}.\nBerubah status: ${countChange}.\nTidak berubah karena status sudah sama: ${countAlready}.\n\nPayroll, Admin, dan Super Admin tidak diubah.`);
+  } catch (err) {
+    console.error("Tindakan massal akun gagal:", err);
+    alert(`Tindakan massal di Firebase mungkin sudah diterapkan, tetapi sinkronisasi/penyegaran gagal: ${err?.message || err}. Periksa kembali Firebase dan Google Sheets.`);
+    try { await loadAdminUsersAndSessions(); } catch (_) {}
   }
 };
 
