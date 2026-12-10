@@ -134,7 +134,7 @@
           <span class="nav-ico">👥</span> Kelola Data Karyawan
         </button>
         <button class="c-nav-item admin-or-payroll-only hidden" data-view="view-admin">
-          <span class="nav-ico">⚙️</span> Monitor Sesi &amp; Akses
+          <span class="nav-ico">⚙️</span> Monitoring &amp; Periode
         </button>
       </nav>
     </header>
@@ -540,40 +540,64 @@
         </div>
 
         <section id="period-closing-panel" class="panel-box period-closing-panel hidden" style="grid-column:1/-1;border-left:4px solid #0f766e;">
-          <div class="closing-heading"><div><h3>📦 Closing Periode Payroll &amp; Arsip Approval</h3><p>Setiap akun Payroll mengekspor satu periode kalender penuh setelah seluruh Rencana dan Realisasi terkait berstatus final. Super Admin memantau penyelesaian semua Payroll.</p></div><span class="closing-role-pill">PAYROLL / SUPER ADMIN</span></div>
-          <div class="closing-warning-note"><strong>Aturan Closing:</strong> Periode harus tanggal 1 sampai tanggal terakhir bulan yang sama. Semua Rencana wajib Approved MM dan setiap Realisasi terkait wajib Approved Final. Data Master tidak pernah ikut dihapus.</div>
+          <div class="closing-heading">
+            <div>
+              <h3>📦 SPPL Period Management &amp; Approval Monitoring</h3>
+              <p>Payroll memantau Mill dan Department. Kerani Personalia mengunduh Excel untuk satu wilayahnya. Admin mengelola perpindahan periode global.</p>
+            </div>
+            <span class="closing-role-pill">PAYROLL · PERSONALIA · ADMIN</span>
+          </div>
+          <div class="closing-warning-note">
+            <strong>Aturan periode:</strong> Rencana wajib <b>Approved MM</b> dan setiap Realisasi wajib <b>Approved Final</b>. Excel Closing hanya diunduh Kerani Personalia untuk seluruh Department dalam satu Mill. Admin hanya dapat pindah periode setelah semua Mill selesai dan ekspor Personalia terkonfirmasi. Data lama tidak dihapus.
+          </div>
           <div class="closing-period-toolbar">
-            <div class="form-group"><label for="closing-date-from">Periode Mulai</label><input type="date" id="closing-date-from" /></div>
-            <div class="form-group"><label for="closing-date-to">Periode Akhir</label><input type="date" id="closing-date-to" /></div>
-            <button type="button" class="btn btn-secondary" id="btn-closing-check" onclick="checkPayrollClosingPeriod()">🔎 Periksa Kelengkapan</button>
-            <button type="button" class="btn btn-primary" id="btn-closing-export" onclick="exportPayrollClosingExcel()">📊 Download Excel Closing</button>
-            <button type="button" class="btn btn-warning" id="btn-force-closing-period" onclick="forceNextClosingPeriodForTest()" title="Hanya untuk uji coba Admin/Super Admin; tidak mengarsipkan atau menghapus data">⏭️ Pindah Periode Paksa +1 Bulan (Uji Coba)</button>
+            <div class="closing-period-current">
+              <small>PERIODE GLOBAL AKTIF</small>
+              <strong id="closing-period-label">Memuat periode...</strong>
+              <span>Periode monitoring dan arsip ini berlaku sama untuk seluruh akun SPPL.</span>
+            </div>
+            <button type="button" class="btn btn-secondary" id="btn-closing-refresh" onclick="renderPeriodClosingPanel()">🔄 Segarkan Monitoring</button>
+            <button type="button" class="btn btn-primary hidden" id="btn-personalia-closing-export" onclick="exportPersonaliaClosingExcel()" disabled>📊 Download Excel Wilayah</button>
+            <button type="button" class="btn btn-warning hidden" id="btn-global-period-switch" onclick="switchGlobalClosingPeriod()" disabled>⏭️ Pindah Periode Berikutnya</button>
           </div>
-          <div id="closing-own-summary" class="closing-summary-card" aria-live="polite">Pilih periode bulanan lalu periksa kelengkapan.</div>
-          <small class="closing-locked-note">Catatan: Excel Closing diunduh ke folder Download perangkat Payroll. Arsip internal terpusat dan Final Closing yang menghapus data aktif belum dinyalakan pada paket ini; data tidak akan dihapus oleh tombol ekspor.</small>
-          <div id="closing-personalia-payroll-area" class="closing-admin-area hidden" style="margin-top:14px;">
-            <div class="closing-section-heading"><h4>📦 Closing Arsip Personalia — Verifikasi Payroll</h4><button type="button" class="btn btn-sm btn-secondary" onclick="renderPeriodClosingPanel()">🔄 Segarkan</button></div>
-            <p class="closing-locked-note">Personalia menyiapkan ZIP lampiran. Payroll memeriksa hasil per Mill lalu menandai OKE. Hanya Mill yang sudah OKE oleh Payroll yang akan ditampilkan pada monitoring Admin/Super Admin.</p>
-            <div class="table-responsive"><table class="data-table closing-status-table">
-              <thead><tr><th>Mill</th><th>Jumlah Lampiran</th><th>Status ZIP Personalia</th><th>Verifikasi Payroll</th><th>Diunduh Oleh</th><th>Aksi Payroll</th></tr></thead>
-              <tbody id="closing-personalia-payroll-tbody"></tbody>
-            </table></div>
+          <div id="closing-own-summary" class="closing-summary-card" aria-live="polite">Monitoring periode sedang disiapkan...</div>
+
+          <div id="closing-payroll-monitoring" class="closing-role-area hidden">
+            <div class="closing-section-heading">
+              <div><h4>📍 Monitoring Wilayah Payroll</h4><p>Tekan kartu Mill untuk melihat status setiap Department, lalu pilih Department untuk melihat progres tanggal.</p></div>
+            </div>
+            <div id="closing-payroll-mill-grid" class="closing-mill-grid"></div>
           </div>
-          <div id="closing-payroll-admin-area" class="closing-admin-area hidden">
-            <div class="closing-section-heading"><h4>Status seluruh akun Payroll</h4><button type="button" class="btn btn-sm btn-secondary" onclick="renderPeriodClosingPanel()">🔄 Segarkan</button></div>
-            <div class="table-responsive"><table class="data-table closing-status-table">
-              <thead><tr><th>User Payroll</th><th>Wilayah</th><th>Rencana</th><th>Realisasi Final</th><th>Status Closing</th><th>Waktu Ekspor</th></tr></thead>
-              <tbody id="closing-payroll-status-tbody"></tbody>
-            </table></div>
-            <div class="closing-section-heading" style="margin-top:16px;"><h4>✅ ZIP Personalia yang Sudah OKE oleh Payroll</h4></div>
-            <p class="closing-locked-note">Daftar ini hanya menampilkan Mill yang telah diperiksa dan disetujui OKE oleh Payroll.</p>
-            <div class="table-responsive"><table class="data-table closing-status-table">
-              <thead><tr><th>Mill</th><th>Jumlah File</th><th>Status</th><th>Diunduh Oleh</th><th>Disetujui Oleh</th><th>Waktu OKE</th></tr></thead>
-              <tbody id="closing-personalia-status-tbody"></tbody>
-            </table></div>
-            <div id="closing-finalize-status" class="closing-finalize-status"></div>
-            <button type="button" class="btn btn-danger" id="btn-finalize-period-closing" disabled title="Aktif setelah backend arsip internal dan verifikasi keamanan dipasang">🔒 Final Closing &amp; Bersihkan Periode — Menunggu Arsip Internal</button>
-            <small class="closing-locked-note">Final Closing belum diaktifkan pada paket ini. Penghapusan transaksi hanya boleh dilakukan setelah backend arsip internal menyimpan dan memverifikasi seluruh data serta Firebase Rules membatasi aksesnya. Ini mencegah data hilang tanpa arsip.</small>
+
+          <div id="closing-personalia-monitoring" class="closing-role-area hidden">
+            <div class="closing-section-heading">
+              <div><h4>📁 Ekspor Approval Wilayah Personalia</h4><p>Akun Personalia hanya dapat memproses satu Mill, tetapi mencakup seluruh Department dalam Mill tersebut.</p></div>
+            </div>
+            <div id="closing-personalia-summary" class="closing-summary-card">Memeriksa kelengkapan wilayah...</div>
+            <div id="closing-personalia-dept-grid" class="closing-personalia-dept-grid"></div>
+          </div>
+
+          <div id="closing-admin-monitoring" class="closing-role-area hidden">
+            <div class="closing-section-heading">
+              <div><h4>🌐 Monitoring Global Seluruh Mill</h4><p>Admin memantau kelengkapan transaksi dan status ekspor Personalia untuk seluruh wilayah.</p></div>
+            </div>
+            <div id="closing-admin-stats" class="closing-admin-stats"></div>
+            <div id="closing-admin-mill-grid" class="closing-mill-grid closing-mill-grid-admin"></div>
+            <div class="closing-admin-note">Pindah periode tidak menghapus Rencana, Realisasi, maupun Approved SPPL. Sistem hanya memperbarui periode aktif global dan mencatat riwayat perpindahan.</div>
+          </div>
+
+          <div id="closing-mill-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="closing-mill-modal-title">
+            <div class="modal-content closing-modal-content">
+              <div class="modal-header closing-modal-header">
+                <div class="closing-modal-title-wrap">
+                  <button type="button" id="closing-modal-back" class="btn btn-sm btn-secondary hidden" onclick="backClosingDepartmentList()">← Department</button>
+                  <h3 id="closing-mill-modal-title">Monitoring Mill</h3>
+                </div>
+                <button type="button" class="btn-close" aria-label="Tutup" onclick="closeClosingMillModal()">&times;</button>
+              </div>
+              <div id="closing-mill-modal-body"></div>
+              <div class="modal-footer"><button type="button" class="btn btn-secondary" onclick="closeClosingMillModal()">Tutup</button></div>
+            </div>
           </div>
         </section>
 
