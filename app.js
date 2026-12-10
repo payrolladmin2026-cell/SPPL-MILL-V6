@@ -549,9 +549,8 @@ const ACCESS_PERMISSION_GROUPS = [
     ["sakit.reject", "Menolak lampiran dengan alasan"],
     ["sakit.download_bulk", "Download massal seluruh lampiran periode (khusus Kerani Personalia)"]
   ]},
-  { key: "closing", title: "Closing Periode Bulanan", permissions: [
-    ["closing.view", "Melihat status Closing periode"],
-    ["closing.payroll_export", "Export Excel Closing untuk wilayah Payroll"]
+  { key: "closing", title: "Monitoring & Pengelolaan Periode", permissions: [
+    ["closing.view", "Melihat monitoring periode sesuai wilayah Payroll"]
   ]},
   { key: "master", title: "Kelola Data Master Karyawan", permissions: [
     ["master.view", "Melihat Data Master Karyawan"],
@@ -582,18 +581,28 @@ function isSuperAdmin(user = currentUser) {
   return SUPER_ADMIN_USER_IDS.includes(String(user.User_ID || "").trim().toUpperCase());
 }
 
-// Akses modul Closing dibatasi hanya untuk Payroll, Admin, dan Super Admin.
+// Akses modul periode: Personalia untuk ekspor wilayahnya, Payroll untuk monitoring,
+// Admin/Super Admin untuk monitoring global dan perpindahan periode.
 function canAccessPeriodClosingPanel(user = currentUser) {
   if (!user) return false;
   const role = String(user.Role || "").trim().toUpperCase();
-  return isSuperAdmin(user) || role === "ADMIN" || role === "PAYROLL";
+  if (isSuperAdmin(user) || role === "ADMIN") return true;
+  if (role === "PAYROLL") return hasPermission("closing.view");
+  return isKeraniPersonalia(user) && role === "PJ" &&
+    hasPermission("rencana.view") && hasPermission("realisasi.view") && hasPermission("approved.view") &&
+    getSinglePersonaliaMill(user) !== "";
 }
 
-// Pindah periode paksa hanya untuk Admin/Super Admin dan khusus pengujian.
-function canForceClosingPeriodSwitch(user = currentUser) {
+function canManageGlobalClosingPeriod(user = currentUser) {
   if (!user) return false;
   const role = String(user.Role || "").trim().toUpperCase();
   return isSuperAdmin(user) || role === "ADMIN";
+}
+
+function canExportPersonaliaClosing(user = currentUser) {
+  return Boolean(user) && String(user.Role || "").trim().toUpperCase() === "PJ" &&
+    isKeraniPersonalia(user) && getSinglePersonaliaMill(user) !== "" &&
+    hasPermission("rencana.view") && hasPermission("realisasi.view") && hasPermission("approved.view");
 }
 
 function canVerifyPersonaliaZip(user = currentUser) {
@@ -911,6 +920,25 @@ function isKeraniPersonalia(user) {
   return jab.includes("kerani personalia") || jab.includes("kr-personalia") || pos.includes("kerani personalia") || pos.includes("kr-personalia");
 }
 
+function isMultiMillPrivilegedUser(user) {
+  if (!user) return false;
+  const role = String(user.Role || "").trim().toUpperCase();
+  return isSuperAdmin(user) || ["PAYROLL", "ADMIN"].includes(role);
+}
+
+function getSinglePersonaliaMill(user) {
+  if (!user || !isKeraniPersonalia(user)) return "";
+  const mills = parseAllowedMills(user.Mill_Code || "");
+  if (mills.length !== 1 || mills[0] === "ALL" || !ALL_20_MILLS.includes(mills[0])) return "";
+  return mills[0];
+}
+
+function validateSingleMillScope(user) {
+  if (!user || isMultiMillPrivilegedUser(user)) return true;
+  const mills = parseAllowedMills(user.Mill_Code || "");
+  return mills.length === 1 && mills[0] !== "ALL" && ALL_20_MILLS.includes(mills[0]);
+}
+
 function recommendedPermissionsForUser(user) {
   const p = {};
   const allow = (...keys) => keys.forEach(k => p[k] = true);
@@ -946,7 +974,7 @@ function recommendedPermissionsForUser(user) {
       "realisasi.view", "realisasi.approve_final", "realisasi.reject_final", "realisasi.edit_ops",
       "approved.view", "approved.export_pdf", "approved.export_excel");
   } else if (role === "Payroll") {
-    allow("rencana.view", "rencana.unlock_revision", "realisasi.view", "realisasi.unlock_late", "approved.view", "approved.export_txt_rencana", "approved.export_txt_realisasi", "approved.export_hrms", "approved.export_pdf", "approved.export_excel", "sakit.view", "master.view", "mutasi.view", "mutasi.approve", "admin.sessions.view", "admin.sessions.kick", "admin.users.reset_password", "closing.view", "closing.payroll_export");
+    allow("rencana.view", "rencana.unlock_revision", "realisasi.view", "realisasi.unlock_late", "approved.view", "approved.export_txt_rencana", "approved.export_txt_realisasi", "approved.export_hrms", "approved.export_pdf", "approved.export_excel", "sakit.view", "master.view", "mutasi.view", "mutasi.approve", "admin.sessions.view", "admin.sessions.kick", "admin.users.reset_password", "closing.view");
   } else if (role === "Admin") {
     allow("rencana.view", "rencana.create", "rencana.edit", "rencana.delete", "rencana.approve_asisten", "rencana.reject_asisten", "rencana.approve_ktu", "rencana.reject_ktu", "rencana.approve_final", "rencana.reject_final", "rencana.edit_ops", "rencana.unlock_revision",
       "realisasi.view", "realisasi.create", "realisasi.edit", "realisasi.approve_asisten", "realisasi.reject_asisten", "realisasi.approve_ktu", "realisasi.reject_ktu", "realisasi.approve_final", "realisasi.reject_final", "realisasi.edit_ops", "realisasi.unlock_late",
@@ -1153,9 +1181,9 @@ function canOpenAdminArea() {
     "admin.sessions.view", "admin.sessions.kick",
     "admin.users.create", "admin.users.reset_password",
     "admin.sheets.sync", "admin.import.users", "admin.import.master",
-    "admin.trial.purge", "closing.view", "closing.payroll_export"
+    "admin.trial.purge", "closing.view"
   ];
-  return adminAreaPermissions.some(key => hasPermission(key));
+  return canAccessPeriodClosingPanel() || adminAreaPermissions.some(key => hasPermission(key));
 }
 
 window.canOpenSpplView = function (viewId) {
@@ -1660,9 +1688,17 @@ function parseAllowedMills(millCodeStr) {
 }
 
 function canAccessMill(user, targetMill) {
+  if (!user || !targetMill) return false;
   const allowed = parseAllowedMills(user.Mill_Code);
-  if (allowed.includes("ALL")) return true;
-  return allowed.includes(String(targetMill).toUpperCase());
+  const target = String(targetMill).trim().toUpperCase();
+  if (isSuperAdmin(user)) return ALL_20_MILLS.includes(target);
+  const role = String(user.Role || "").trim().toUpperCase();
+  if (!["PAYROLL", "ADMIN"].includes(role)) {
+    // PJ/Asisten/KTU/MM/Askep/Personalia hanya boleh memiliki satu Mill.
+    if (allowed.length !== 1 || allowed[0] === "ALL" || !ALL_20_MILLS.includes(allowed[0])) return false;
+  }
+  if (allowed.includes("ALL")) return ["PAYROLL", "ADMIN"].includes(role);
+  return allowed.includes(target);
 }
 
 function parseAllowedDepartments(departmentValue) {
@@ -1807,6 +1843,7 @@ function persistCurrentSessionUser() {
   localStorage.setItem("sppl_v6_user", JSON.stringify(safeUser));
 }
 function clearUserScopedState() {
+  stopGlobalClosingPeriodListener();
   stopRealtimeNotificationSync();
   stopActiveSessionGuard();
   stopAdminSessionMonitor();
@@ -2161,6 +2198,9 @@ async function initDashboard() {
 
     await initializeAccessControlOnce();
     await loadCurrentUserPermissions();
+    if (!validateSingleMillScope(currentUser)) {
+      throw new Error("Akun ini harus memiliki tepat satu Akses Wilayah pada Google Sheets. Hanya Payroll, Admin, dan Super Admin yang boleh memiliki lebih dari satu wilayah.");
+    }
     if (isSuperAdmin()) await loadAccessManagementData();
 
     const isPersonalia = isPersonaliaUser(currentUser);
@@ -2176,30 +2216,13 @@ async function initDashboard() {
       if (el) el.value = today;
     });
 
-    let closingRange = getPreviousCalendarMonthRange();
-    try {
-      const savedRange = JSON.parse(localStorage.getItem("sppl_closing_period_range") || "null");
-      if (savedRange?.from && savedRange?.to && savedRange.to >= savedRange.from) closingRange = savedRange;
-    } catch (_) {}
-    ["closing-date-from", "sakit-bulk-date-from"].forEach(id => { const el = document.getElementById(id); if (el && !el.value) el.value = closingRange.from; });
-    ["closing-date-to", "sakit-bulk-date-to"].forEach(id => { const el = document.getElementById(id); if (el && !el.value) el.value = closingRange.to; });
-    ["closing-date-from", "closing-date-to"].forEach(id => {
-      const el = document.getElementById(id);
-      if (el && !el.dataset.closingRangeBound) {
-        el.addEventListener("change", () => {
-          const selected = getClosingPeriodInputs("closing");
-          if (selected.from && selected.to) {
-            localStorage.setItem("sppl_closing_period_range", JSON.stringify(selected));
-            const bulkFrom = document.getElementById("sakit-bulk-date-from");
-            const bulkTo = document.getElementById("sakit-bulk-date-to");
-            if (bulkFrom) bulkFrom.value = selected.from;
-            if (bulkTo) bulkTo.value = selected.to;
-            renderPeriodClosingPanel();
-          }
-        });
-        el.dataset.closingRangeBound = "true";
-      }
-    });
+    // Periode aktif dibaca dari Firebase agar seluruh akun mengikuti periode global yang sama.
+    await initializeGlobalClosingPeriod();
+    const closingRange = getClosingPeriodInputs();
+    const bulkFrom = document.getElementById("sakit-bulk-date-from");
+    const bulkTo = document.getElementById("sakit-bulk-date-to");
+    if (bulkFrom && !bulkFrom.value) bulkFrom.value = closingRange.from;
+    if (bulkTo && !bulkTo.value) bulkTo.value = closingRange.to;
 
     const approvedDateFromEl = document.getElementById("filter-approved-date-from");
     const approvedDateToEl = document.getElementById("filter-approved-date-to");
@@ -2253,7 +2276,11 @@ async function initDashboard() {
 async function getUserScopedNodeSnapshot(nodeName) {
   if (!currentUser || isSuperAdmin()) return get(ref(db, nodeName));
   const mills = parseAllowedMills(currentUser.Mill_Code);
-  if (!mills.length || mills.includes("ALL")) return get(ref(db, nodeName));
+  if (!mills.length) return { exists: () => false, val: () => null };
+  if (!isMultiMillPrivilegedUser(currentUser) && (mills.length !== 1 || mills[0] === "ALL")) {
+    return { exists: () => false, val: () => null };
+  }
+  if (mills.includes("ALL")) return get(ref(db, nodeName));
   const snapshots = await Promise.all(mills.map(mill =>
     get(query(ref(db, nodeName), orderByChild("Mill_Code"), equalTo(mill)))
   ));
@@ -2314,6 +2341,9 @@ function startRealtimeNotificationSync() {
         // Segarkan komponen yang terkait tanpa memuat ulang seluruh aplikasi.
         if (nodeName === "Rencana_Lembur" && document.getElementById("rencana-dashboard-tbody")) {
           renderRencanaList();
+        }
+        if ((nodeName === "Rencana_Lembur" || nodeName === "Realisasi_Lembur") && canAccessPeriodClosingPanel()) {
+          renderPeriodClosingPanel();
         }
       }, error => console.warn(`Listener notifikasi ${nodeName} gagal:`, error));
       notificationUnsubscribers.push(unsubscribe);
@@ -4753,6 +4783,29 @@ function findHrmsDetailByEmployee(details, employeeNo) {
   return details.find(d => String(d?.EmployeeNo || "").trim().toUpperCase() === key) || null;
 }
 
+// Konversi jam HH:MM menjadi angka desimal untuk file HRMS Excel (.XLS) saja.
+// Contoh: 18:00 -> 18, 16:30 -> 16.5, 04:15 -> 4.25.
+// Nilai kosong tetap kosong; format yang bukan jam dibiarkan apa adanya.
+function formatHrmsExcelHourValue(value) {
+  if (value === null || value === undefined || value === "") return "";
+  if (typeof value === "number") return value;
+
+  const text = String(value).trim();
+  if (!text) return "";
+
+  const timeMatch = text.match(/^(\d{1,3}):([0-5]\d)$/);
+  if (timeMatch) {
+    const hours = Number(timeMatch[1]);
+    const minutes = Number(timeMatch[2]);
+    // Enam desimal menjaga akurasi konversi menit ke pecahan jam.
+    return Number((hours + minutes / 60).toFixed(6));
+  }
+
+  // Jika nilainya sudah berupa angka desimal, pastikan Excel menerima angka.
+  if (/^-?\d+(?:\.\d+)?$/.test(text)) return Number(text);
+  return value;
+}
+
 function getHrmsFinalPlanDocuments(filters) {
   return allRencana.filter(p =>
     p.Status_Rencana === "Approved MM" && isHrmsDocumentInScope(p, filters)
@@ -4777,9 +4830,9 @@ function buildHrmsPlanExportRows(filters) {
         d.Nama_Karyawan || "",
         plan.Mill_Code || "",
         plan.Tanggal_Lembur || "",
-        d.Jam_Mulai_Rencana || "",
-        d.Jam_Selesai_Rencana || "",
-        d.Total_Jam_Rencana || "",
+        formatHrmsExcelHourValue(d.Jam_Mulai_Rencana || ""),
+        formatHrmsExcelHourValue(d.Jam_Selesai_Rencana || ""),
+        formatHrmsExcelHourValue(d.Total_Jam_Rencana || ""),
         d.Detail_Rencana_Pekerjaan || ""
       ]);
     });
@@ -4803,16 +4856,16 @@ function buildHrmsRealizationExportRows(filters) {
         d.Position || planDetail.Position || "",
         d.Code || planDetail.Code || "",
         rea.Mill_Code || plan.Mill_Code || "",
-        planDetail.Jam_Mulai_Rencana || d.Jam_Mulai_Rencana || "00:00",
-        planDetail.Jam_Selesai_Rencana || d.Jam_Selesai_Rencana || "00:00",
+        formatHrmsExcelHourValue(planDetail.Jam_Mulai_Rencana || d.Jam_Mulai_Rencana || "00:00"),
+        formatHrmsExcelHourValue(planDetail.Jam_Selesai_Rencana || d.Jam_Selesai_Rencana || "00:00"),
         planDetail.Detail_Rencana_Pekerjaan || d.Detail_Rencana_Pekerjaan || "",
-        planDetail.Total_Jam_Rencana || d.Total_Jam_Rencana || "00:00",
-        d.Jam_Mulai_Realisasi || "00:00",
-        d.Jam_Selesai_Realisasi || "00:00",
-        d.Addtitional_Mulai || "00:00",
-        d.Addtitional_Selesai || "00:00",
+        formatHrmsExcelHourValue(planDetail.Total_Jam_Rencana || d.Total_Jam_Rencana || "00:00"),
+        formatHrmsExcelHourValue(d.Jam_Mulai_Realisasi || "00:00"),
+        formatHrmsExcelHourValue(d.Jam_Selesai_Realisasi || "00:00"),
+        formatHrmsExcelHourValue(d.Addtitional_Mulai || "00:00"),
+        formatHrmsExcelHourValue(d.Addtitional_Selesai || "00:00"),
         d.Detail_Realisasi_Pekerjaan || "",
-        calculateRealisasiTotal(d)
+        formatHrmsExcelHourValue(calculateRealisasiTotal(d))
       ]);
     });
   });
@@ -5455,26 +5508,33 @@ ${pageSections.join("\n")}
 });
 
 // =========================================================================
-// CLOSING PERIODE PAYROLL + DOWNLOAD MASSAL LAMPIRAN PERSONalia
-// Catatan: status sementara disimpan pada Active_Sessions/__SYSTEM_CLOSING__.
-// Final Closing/penghapusan transaksi sengaja dikunci sampai backend arsip
-// internal (Google Drive/Cloud) dan Firebase Rules selesai dipasang.
+// SPPL PERIOD MANAGEMENT & APPROVAL MONITORING
+// Payroll: monitoring Mill/Department melalui pop-up.
+// Kerani Personalia: ekspor Excel seluruh Department untuk tepat satu Mill.
+// Admin/Super Admin: pindah periode global setelah seluruh transaksi final
+// dan seluruh Mill mengonfirmasi ekspor Personalia. Data transaksi tidak dihapus.
 // =========================================================================
 const CLOSING_TRACKING_ROOT = "Active_Sessions/__SYSTEM_CLOSING__";
+const ACTIVE_CLOSING_PERIOD_PATH = `${CLOSING_TRACKING_ROOT}/Active_Period`;
 const MAX_SAKIT_ATTACHMENT_BYTES = 2.5 * 1024 * 1024;
+let activeClosingPeriod = null;
+let closingPeriodUnsubscribe = null;
+let closingMonitorData = { plans: [], realizations: [], approvedRows: [], masterRows: [] };
+let closingModalMill = "";
 
-function getPreviousCalendarMonthRange() {
+function getCurrentCalendarMonthRange() {
   const now = new Date();
-  const end = new Date(now.getFullYear(), now.getMonth(), 0);
-  const start = new Date(end.getFullYear(), end.getMonth(), 1);
+  const start = new Date(now.getFullYear(), now.getMonth(), 1);
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
   const toIso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
   return { from: toIso(start), to: toIso(end) };
 }
 
-function getClosingPeriodInputs(prefix = "closing") {
+function getClosingPeriodInputs() {
+  const fallback = getCurrentCalendarMonthRange();
   return {
-    from: document.getElementById(`${prefix}-date-from`)?.value || "",
-    to: document.getElementById(`${prefix}-date-to`)?.value || ""
+    from: activeClosingPeriod?.Period_Start || fallback.from,
+    to: activeClosingPeriod?.Period_End || fallback.to
   };
 }
 
@@ -5482,17 +5542,22 @@ function getClosingPeriodKey(from, to) {
   return `${String(from || "").replace(/-/g, "")}_${String(to || "").replace(/-/g, "")}`;
 }
 
-function validateFullCalendarMonthRange(from, to) {
-  if (!from || !to) { alert("Tanggal awal dan akhir periode wajib dipilih."); return false; }
-  if (to < from) { alert("Tanggal akhir tidak boleh lebih awal dari tanggal awal."); return false; }
+function getClosingStatusPath(type, periodKey, key = "") {
+  const base = `${CLOSING_TRACKING_ROOT}/${type}/${periodKey}`;
+  return key ? `${base}/${sanitizeKey(key)}` : base;
+}
+
+function validateFullCalendarMonthRange(from, to, showMessage = true) {
+  const fail = message => { if (showMessage) alert(message); return false; };
+  if (!from || !to) return fail("Periode aktif belum tersedia. Hubungi Admin untuk menginisialisasi periode.");
+  if (to < from) return fail("Tanggal akhir tidak boleh lebih awal dari tanggal awal.");
   const a = new Date(`${from}T00:00:00`);
   const b = new Date(`${to}T00:00:00`);
   const first = new Date(a.getFullYear(), a.getMonth(), 1);
   const last = new Date(a.getFullYear(), a.getMonth() + 1, 0);
   const fmt = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
   if (fmt(a) !== fmt(first) || fmt(b) !== fmt(last) || a.getMonth() !== b.getMonth() || a.getFullYear() !== b.getFullYear()) {
-    alert("Closing harus menggunakan satu bulan kalender penuh: tanggal 1 sampai tanggal terakhir bulan yang sama.");
-    return false;
+    return fail("Periode harus menggunakan satu bulan kalender penuh: tanggal 1 sampai tanggal terakhir bulan yang sama.");
   }
   return true;
 }
@@ -5503,88 +5568,252 @@ function dateInClosingRange(value, from, to) {
 }
 
 function getUserMillsForClosing(user) {
-  const mills = parseAllowedMills(user?.Mill_Code || "");
-  return mills.includes("ALL") ? [...ALL_20_MILLS] : mills;
+  if (!user) return [];
+  const role = String(user.Role || "").trim().toUpperCase();
+  const mills = parseAllowedMills(user.Mill_Code || "");
+  // Admin/Super Admin mengelola seluruh 20 Mill; Payroll mengikuti daftar wilayahnya.
+  if (isSuperAdmin(user) || role === "ADMIN") return [...ALL_20_MILLS];
+  if (mills.includes("ALL")) return role === "PAYROLL" ? [...ALL_20_MILLS] : [];
+  return mills.filter(mill => ALL_20_MILLS.includes(mill));
 }
 
-function getPayrollPeriodAudit(user, from, to) {
-  const inScope = item => dateInClosingRange(item.Tanggal_Lembur, from, to) && canAccessMill(user, item.Mill_Code) && canAccessDept(user, item.Department);
-  const plans = allRencana.filter(inScope).filter(p => !String(p.Status_Rencana || "").startsWith("Rejected"));
-  const realizations = allRealisasi.filter(inScope).filter(r => !String(r.Status_Realisasi || "").startsWith("Rejected"));
-  const approvedRows = allApproved.filter(inScope);
+function stopGlobalClosingPeriodListener() {
+  if (typeof closingPeriodUnsubscribe === "function") {
+    try { closingPeriodUnsubscribe(); } catch (_) {}
+  }
+  closingPeriodUnsubscribe = null;
+}
+
+function applyGlobalClosingPeriod(period) {
+  if (!period?.Period_Start || !period?.Period_End) return;
+  activeClosingPeriod = {
+    Period_Start: String(period.Period_Start),
+    Period_End: String(period.Period_End),
+    Period_Key: period.Period_Key || getClosingPeriodKey(period.Period_Start, period.Period_End),
+    Updated_By: period.Updated_By || "",
+    Updated_At: period.Updated_At || ""
+  };
+  const range = getClosingPeriodInputs();
+  const label = `${formatDateDDMMYYYY(range.from)} – ${formatDateDDMMYYYY(range.to)}`;
+  const labelEl = document.getElementById("closing-period-label");
+  if (labelEl) labelEl.textContent = label;
+  const fromEl = document.getElementById("closing-date-from");
+  const toEl = document.getElementById("closing-date-to");
+  if (fromEl) fromEl.value = range.from;
+  if (toEl) toEl.value = range.to;
+  ["sakit-bulk-date-from"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && (!el.value || el.dataset.globalPeriodValue === "true")) {
+      el.value = range.from;
+      el.dataset.globalPeriodValue = "true";
+    }
+  });
+  ["sakit-bulk-date-to"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && (!el.value || el.dataset.globalPeriodValue === "true")) {
+      el.value = range.to;
+      el.dataset.globalPeriodValue = "true";
+    }
+  });
+}
+
+async function initializeGlobalClosingPeriod() {
+  stopGlobalClosingPeriodListener();
+  const periodRef = ref(db, ACTIVE_CLOSING_PERIOD_PATH);
+  try {
+    const snap = await get(periodRef);
+    if (snap.exists() && snap.val()?.Period_Start && snap.val()?.Period_End) {
+      applyGlobalClosingPeriod(snap.val());
+    } else {
+      // Periode awal global memakai bulan kalender saat ini. Setelah tersimpan,
+      // seluruh akun selalu membaca nilai yang sama dari Firebase.
+      const fallback = getCurrentCalendarMonthRange();
+      applyGlobalClosingPeriod({ ...fallback, Period_Start: fallback.from, Period_End: fallback.to });
+      if (canManageGlobalClosingPeriod()) {
+        const now = new Date().toISOString();
+        const initial = {
+          Period_Start: fallback.from,
+          Period_End: fallback.to,
+          Period_Key: getClosingPeriodKey(fallback.from, fallback.to),
+          Updated_By: currentUser?.User_ID || "",
+          Updated_Name: currentUser?.Nama_Lengkap || "",
+          Updated_At: now,
+          Initialized: true
+        };
+        await set(periodRef, initial);
+        applyGlobalClosingPeriod(initial);
+      }
+    }
+  } catch (err) {
+    console.warn("Gagal membaca periode global SPPL:", err);
+    if (!activeClosingPeriod) {
+      const fallback = getCurrentCalendarMonthRange();
+      applyGlobalClosingPeriod({ Period_Start: fallback.from, Period_End: fallback.to });
+    }
+  }
+  closingPeriodUnsubscribe = onValue(periodRef, snapshot => {
+    if (!snapshot.exists()) return;
+    const next = snapshot.val();
+    const oldKey = activeClosingPeriod?.Period_Key || "";
+    applyGlobalClosingPeriod(next);
+    if (oldKey && oldKey !== activeClosingPeriod?.Period_Key) {
+      renderPeriodClosingPanel();
+    }
+  }, error => console.warn("Listener periode global gagal:", error));
+}
+
+function getClosingDataRows(data, key) {
+  return Array.isArray(data?.[key]) ? data[key] : [];
+}
+
+function getLatestClosingTimestamp(row) {
+  return String(row?.Updated_At || row?.Created_At || row?.Approved_MM_At_Time || row?.Approved_Final_At || "");
+}
+
+function getPeriodAuditForMills(mills, from, to, data = closingMonitorData) {
+  const millSet = new Set((mills || []).map(m => String(m).toUpperCase()));
+  const plans = getClosingDataRows(data, "plans").filter(p =>
+    millSet.has(String(p.Mill_Code || "").toUpperCase()) && dateInClosingRange(p.Tanggal_Lembur, from, to));
+  const realizations = getClosingDataRows(data, "realizations").filter(r =>
+    millSet.has(String(r.Mill_Code || "").toUpperCase()) && dateInClosingRange(r.Tanggal_Lembur, from, to));
+  const approvedRows = getClosingDataRows(data, "approvedRows").filter(r =>
+    millSet.has(String(r.Mill_Code || "").toUpperCase()) && dateInClosingRange(r.Tanggal_Lembur, from, to));
+  const allPlans = getClosingDataRows(data, "plans");
   const problems = [];
-  const latestRealisasiByPlan = new Map();
+  const latestRealizationByPlan = new Map();
+
   realizations.forEach(r => {
     const key = String(r.ID_Rencana || "");
     if (!key) return;
-    const prev = latestRealisasiByPlan.get(key);
-    const stamp = String(r.Updated_At || r.Created_At || "");
-    const prevStamp = String(prev?.Updated_At || prev?.Created_At || "");
-    if (!prev || stamp >= prevStamp) latestRealisasiByPlan.set(key, r);
+    const previous = latestRealizationByPlan.get(key);
+    if (!previous || getLatestClosingTimestamp(r) >= getLatestClosingTimestamp(previous)) {
+      latestRealizationByPlan.set(key, r);
+    }
   });
 
   plans.forEach(p => {
-    if (p.Status_Rencana !== "Approved MM") {
-      problems.push(`${p.ID_Rencana || "Rencana tanpa ID"}: Rencana belum Approved MM (${p.Status_Rencana || "tanpa status"})`);
+    if (String(p.Status_Rencana || "") !== "Approved MM") {
+      problems.push(`${p.ID_Rencana || "Rencana tanpa ID"} (${p.Mill_Code}/${p.Department}): belum Approved MM [${p.Status_Rencana || "tanpa status"}]`);
     }
-    const rea = latestRealisasiByPlan.get(String(p.ID_Rencana || ""));
-    if (!rea) problems.push(`${p.ID_Rencana || "Rencana"}: belum memiliki Realisasi yang diajukan`);
-    else if (rea.Status_Realisasi !== "Approved Final") {
-      problems.push(`${rea.ID_Realisasi || p.ID_Rencana}: Realisasi belum Approved Final (${rea.Status_Realisasi || "tanpa status"})`);
+    const rea = latestRealizationByPlan.get(String(p.ID_Rencana || ""));
+    if (!rea) {
+      problems.push(`${p.ID_Rencana || "Rencana"} (${p.Mill_Code}/${p.Department}): belum memiliki Realisasi`);
+    } else {
+      const sameParent = String(rea.Mill_Code || "").toUpperCase() === String(p.Mill_Code || "").toUpperCase() &&
+        String(rea.Department || "").toUpperCase() === String(p.Department || "").toUpperCase() &&
+        String(rea.Tanggal_Lembur || "") === String(p.Tanggal_Lembur || "");
+      if (!sameParent) problems.push(`${rea.ID_Realisasi || "Realisasi"}: Mill/Department/tanggal tidak cocok dengan Rencana ${p.ID_Rencana}`);
+      if (String(rea.Status_Realisasi || "") !== "Approved Final") {
+        problems.push(`${rea.ID_Realisasi || p.ID_Rencana}: Realisasi belum Approved Final [${rea.Status_Realisasi || "tanpa status"}]`);
+      }
     }
   });
 
   realizations.forEach(r => {
-    const plan = allRencana.find(p => String(p.ID_Rencana || "") === String(r.ID_Rencana || ""));
-    if (!plan || !dateInClosingRange(plan.Tanggal_Lembur, from, to)) {
-      problems.push(`${r.ID_Realisasi || "Realisasi"}: dokumen tidak memiliki Rencana induk dalam periode ini`);
+    if (String(r.Status_Realisasi || "") !== "Approved Final") {
+      problems.push(`${r.ID_Realisasi || "Realisasi"} (${r.Mill_Code}/${r.Department}): belum Approved Final [${r.Status_Realisasi || "tanpa status"}]`);
     }
-    if (r.Status_Realisasi !== "Approved Final") {
-      problems.push(`${r.ID_Realisasi || "Realisasi"}: belum Approved Final (${r.Status_Realisasi || "tanpa status"})`);
+    const parent = allPlans.find(p => String(p.ID_Rencana || "") === String(r.ID_Rencana || ""));
+    if (!parent || !dateInClosingRange(parent.Tanggal_Lembur, from, to) ||
+      String(parent.Mill_Code || "").toUpperCase() !== String(r.Mill_Code || "").toUpperCase() ||
+      String(parent.Department || "").toUpperCase() !== String(r.Department || "").toUpperCase()) {
+      problems.push(`${r.ID_Realisasi || "Realisasi"}: Rencana induk tidak ditemukan atau tidak sesuai periode/wilayah`);
     }
   });
 
-  const finalPlans = plans.filter(p => p.Status_Rencana === "Approved MM");
-  const finalRealisations = realizations.filter(r => r.Status_Realisasi === "Approved Final");
-  return { plans, realizations, approvedRows, finalPlans, finalRealisations, problems, complete: problems.length === 0 };
+  const uniqueProblems = [...new Set(problems)];
+  const finalPlans = plans.filter(p => String(p.Status_Rencana || "") === "Approved MM");
+  const finalRealisations = realizations.filter(r => String(r.Status_Realisasi || "") === "Approved Final");
+  return {
+    mills: [...millSet], plans, realizations, approvedRows, finalPlans, finalRealisations,
+    problems: uniqueProblems,
+    complete: uniqueProblems.length === 0,
+    empty: plans.length === 0 && realizations.length === 0
+  };
 }
 
-function getClosingStatusPath(type, periodKey, key = "") {
-  const base = `${CLOSING_TRACKING_ROOT}/${type}/${periodKey}`;
-  return key ? `${base}/${sanitizeKey(key)}` : base;
+function getClosingAuditForDepartment(mill, department, from, to, data = closingMonitorData) {
+  const dept = String(department || "").trim().toUpperCase();
+  const deptData = {
+    plans: getClosingDataRows(data, "plans").filter(p => String(p.Mill_Code || "").toUpperCase() === mill && String(p.Department || "").toUpperCase() === dept),
+    realizations: getClosingDataRows(data, "realizations").filter(r => String(r.Mill_Code || "").toUpperCase() === mill && String(r.Department || "").toUpperCase() === dept),
+    approvedRows: getClosingDataRows(data, "approvedRows").filter(r => String(r.Mill_Code || "").toUpperCase() === mill && String(r.Department || "").toUpperCase() === dept),
+    masterRows: getClosingDataRows(data, "masterRows").filter(r => String(r.Mill_Code || "").toUpperCase() === mill && String(r.Department || "").toUpperCase() === dept)
+  };
+  return getPeriodAuditForMills([mill], from, to, deptData);
 }
 
-async function checkPayrollClosingPeriod() {
-  if (!isSuperAdmin() && !hasPermission("closing.payroll_export")) return alert("Akses Closing Payroll belum diberikan.");
-  const range = getClosingPeriodInputs("closing");
-  if (!validateFullCalendarMonthRange(range.from, range.to)) return;
-  const audit = getPayrollPeriodAudit(currentUser, range.from, range.to);
-  const summary = document.getElementById("closing-own-summary");
-  const exportBtn = document.getElementById("btn-closing-export");
-  if (summary) {
-    summary.className = `closing-summary-card ${audit.complete ? "is-ready" : "is-blocked"}`;
-    const mills = getUserMillsForClosing(currentUser).join(", ");
-    summary.innerHTML = `<strong>${audit.complete ? "✅ Periode memenuhi syarat ekspor." : "⚠️ Periode belum dapat ditutup."}</strong><br>Periode: ${formatDateDDMMYYYY(range.from)} – ${formatDateDDMMYYYY(range.to)}<br>Wilayah: ${escapeHtml(mills)}<br>Rencana: ${audit.plans.length} · Realisasi: ${audit.realizations.length} · Approved Final: ${audit.approvedRows.length}<br>${audit.problems.length ? `<div style="margin-top:8px;"><strong>Yang masih perlu diselesaikan:</strong><br>${audit.problems.slice(0,12).map(x=>`• ${escapeHtml(x)}`).join("<br>")}${audit.problems.length>12?`<br>…dan ${audit.problems.length-12} masalah lainnya`:""}</div>` : "Seluruh Rencana dan Realisasi pada cakupan Payroll sudah Final."}`;
+function getClosingDepartmentsForMill(mill, data = closingMonitorData) {
+  const names = new Set();
+  ["masterRows", "plans", "realizations", "approvedRows"].forEach(key => {
+    getClosingDataRows(data, key).forEach(row => {
+      if (String(row.Mill_Code || "").toUpperCase() !== String(mill).toUpperCase()) return;
+      const dept = String(row.Department || "").trim().toUpperCase();
+      if (ALL_8_DEPARTMENTS.includes(dept)) names.add(dept);
+    });
+  });
+  return ALL_8_DEPARTMENTS.filter(dept => names.has(dept));
+}
+
+function getDepartmentProgress(mill, department, range, data = closingMonitorData) {
+  const audit = getClosingAuditForDepartment(mill, department, range.from, range.to, data);
+  return {
+    ...audit,
+    planTotal: audit.plans.length,
+    planFinal: audit.finalPlans.length,
+    realizationTotal: audit.realizations.length,
+    realizationFinal: audit.finalRealisations.length
+  };
+}
+
+async function getClosingRowsForMills(nodeName, mills, allScope = false) {
+  if (allScope) {
+    const snap = await get(ref(db, nodeName));
+    return snap.exists() ? Object.values(snap.val()) : [];
   }
-  if (exportBtn) exportBtn.disabled = !audit.complete;
-  await renderPeriodClosingPanel();
-  return audit;
+  const validMills = (mills || []).filter(m => ALL_20_MILLS.includes(m));
+  if (!validMills.length) return [];
+  const snaps = await Promise.all(validMills.map(mill =>
+    get(query(ref(db, nodeName), orderByChild("Mill_Code"), equalTo(mill)))
+  ));
+  const combined = {};
+  snaps.forEach(snap => { if (snap.exists()) Object.assign(combined, snap.val()); });
+  return Object.values(combined);
+}
+
+async function loadClosingDataForScope(mills, allScope = false) {
+  const [plans, realizations, approvedRows, masterRows] = await Promise.all([
+    getClosingRowsForMills("Rencana_Lembur", mills, allScope),
+    getClosingRowsForMills("Realisasi_Lembur", mills, allScope),
+    getClosingRowsForMills("Approved_SPPL", mills, allScope),
+    getClosingRowsForMills("Data_Master", mills, allScope)
+  ]);
+  const normalizedMasterRows = masterRows.map(row => ({
+    ...row,
+    Department: resolveDepartmentFromCode(row.Code, row.Department)
+  }));
+  return { plans, realizations, approvedRows, masterRows: normalizedMasterRows };
 }
 
 function appendRowsToClosingWorkbook(wb, sheetName, headers, rows) {
   const safeRows = rows.length ? rows : [["Tidak ada data"]];
   const ws = XLSX.utils.aoa_to_sheet([headers, ...safeRows]);
-  ws["!cols"] = headers.map((h, i) => ({ wch: Math.min(42, Math.max(14, String(h).length + 4)) }));
+  ws["!cols"] = headers.map(h => ({ wch: Math.min(42, Math.max(14, String(h).length + 4)) }));
   XLSX.utils.book_append_sheet(wb, ws, sheetName);
 }
 
-function buildPayrollClosingWorkbook(user, range, audit) {
+function buildPersonaliaClosingWorkbook(user, mill, range, audit) {
   const wb = XLSX.utils.book_new();
-  const mills = getUserMillsForClosing(user).join(", ");
   appendRowsToClosingWorkbook(wb, "Ringkasan", ["Keterangan", "Nilai"], [
-    ["Periode", `${range.from} s/d ${range.to}`], ["Payroll", user.User_ID], ["Nama", user.Nama_Lengkap || ""],
-    ["Wilayah", mills], ["Jumlah Rencana", audit.plans.length], ["Jumlah Realisasi", audit.realizations.length],
-    ["Jumlah Approved SPPL", audit.approvedRows.length], ["Diekspor Pada", new Date().toISOString()]
+    ["Jenis Arsip", "SPPL Approval Final per Wilayah"],
+    ["Periode", `${range.from} s/d ${range.to}`],
+    ["Personalia", user.User_ID || ""], ["Nama", user.Nama_Lengkap || ""],
+    ["Mill", mill], ["Jumlah Rencana", audit.plans.length],
+    ["Rencana Approved MM", audit.finalPlans.length],
+    ["Jumlah Realisasi", audit.realizations.length],
+    ["Realisasi Approved Final", audit.finalRealisations.length],
+    ["Jumlah Approved SPPL", audit.approvedRows.length],
+    ["Diekspor Pada", new Date().toISOString()]
   ]);
 
   const planRows = [];
@@ -5592,7 +5821,8 @@ function buildPayrollClosingWorkbook(user, range, audit) {
     p.ID_Rencana || "", p.Tanggal_Lembur || "", p.Mill_Code || "", p.Department || "", d.EmployeeNo || "", d.Nama_Karyawan || "",
     d.Jam_Mulai_Rencana || "", d.Jam_Selesai_Rencana || "", d.Total_Jam_Rencana || "", d.Detail_Rencana_Pekerjaan || "",
     p.Created_By_Name || p.Created_By || "", p.Created_At || "", p.Approved_Asisten_By || "", p.Approved_Asisten_At || "",
-    p.Approved_KTU_By || "", p.Approved_KTU_At || "", p.Approved_MM_By || "", p.Approved_MM_At_Time || ""
+    p.Approved_KTU_By || "", p.Approved_KTU_At || "", p.Approved_MM_By || p.Approved_Final_By_Name || "",
+    p.Approved_MM_At_Time || p.Approved_Final_At || ""
   ])));
   appendRowsToClosingWorkbook(wb, "Rencana Final", ["ID Rencana","Tanggal","Mill","Department","NIK","Nama","Jam Mulai","Jam Selesai","Total Jam","Detail Pekerjaan","Dibuat Oleh","Waktu Buat","Asisten","Waktu Asisten","KTU","Waktu KTU","MM / Askep","Waktu Final"], planRows);
 
@@ -5601,228 +5831,459 @@ function buildPayrollClosingWorkbook(user, range, audit) {
     r.ID_Realisasi || "", r.ID_Rencana || "", r.Tanggal_Lembur || "", r.Mill_Code || "", r.Department || "", d.EmployeeNo || "", d.Nama_Karyawan || "",
     d.Jam_Mulai_Realisasi || "", d.Jam_Selesai_Realisasi || "", d.Total_Jam_Realisasi || "", d.Detail_Realisasi_Pekerjaan || "",
     r.Created_By_Name || r.Created_By || "", r.Created_At || "", r.Approved_Asisten_By || "", r.Approved_Asisten_At || "",
-    r.Approved_KTU_By || "", r.Approved_KTU_At || "", r.Approved_MM_By || "", r.Approved_MM_At_Time || ""
+    r.Approved_KTU_By || "", r.Approved_KTU_At || "", r.Approved_MM_By || r.Approved_Final_By_Name || "",
+    r.Approved_MM_At_Time || r.Approved_Final_At || ""
   ])));
   appendRowsToClosingWorkbook(wb, "Realisasi Final", ["ID Realisasi","ID Rencana","Tanggal","Mill","Department","NIK","Nama","Jam Mulai","Jam Selesai","Total Jam","Detail Pekerjaan","Dibuat Oleh","Waktu Buat","Asisten","Waktu Asisten","KTU","Waktu KTU","MM / Askep","Waktu Final"], reaRows);
 
   const traceRows = [];
-  audit.plans.forEach(p => traceRows.push(["RENCANA",p.ID_Rencana||"",p.Tanggal_Lembur||"",p.Mill_Code||"",p.Department||"",p.Status_Rencana||"",p.Created_By_Name||p.Created_By||"",p.Created_At||"",p.Approved_Asisten_By||"",p.Approved_Asisten_At||"",p.Approved_KTU_By||"",p.Approved_KTU_At||"",p.Approved_MM_By||"",p.Approved_MM_At_Time||""]));
-  audit.realizations.forEach(r => traceRows.push(["REALISASI",r.ID_Realisasi||"",r.Tanggal_Lembur||"",r.Mill_Code||"",r.Department||"",r.Status_Realisasi||"",r.Created_By_Name||r.Created_By||"",r.Created_At||"",r.Approved_Asisten_By||"",r.Approved_Asisten_At||"",r.Approved_KTU_By||"",r.Approved_KTU_At||"",r.Approved_MM_By||"",r.Approved_MM_At_Time||""]));
+  audit.plans.forEach(p => traceRows.push([
+    "RENCANA", p.ID_Rencana || "", p.Tanggal_Lembur || "", p.Mill_Code || "", p.Department || "", p.Status_Rencana || "",
+    p.Created_By_Name || p.Created_By || "", p.Created_At || "", p.Approved_Asisten_By || "", p.Approved_Asisten_At || "",
+    p.Approved_KTU_By || "", p.Approved_KTU_At || "", p.Approved_MM_By || p.Approved_Final_By_Name || "",
+    p.Approved_MM_At_Time || p.Approved_Final_At || ""
+  ]));
+  audit.realizations.forEach(r => traceRows.push([
+    "REALISASI", r.ID_Realisasi || "", r.Tanggal_Lembur || "", r.Mill_Code || "", r.Department || "", r.Status_Realisasi || "",
+    r.Created_By_Name || r.Created_By || "", r.Created_At || "", r.Approved_Asisten_By || "", r.Approved_Asisten_At || "",
+    r.Approved_KTU_By || "", r.Approved_KTU_At || "", r.Approved_MM_By || r.Approved_Final_By_Name || "",
+    r.Approved_MM_At_Time || r.Approved_Final_At || ""
+  ]));
   appendRowsToClosingWorkbook(wb, "Jejak Approval", ["Jenis","ID Dokumen","Tanggal","Mill","Department","Status","Dibuat Oleh","Waktu Buat","Asisten","Waktu Asisten","KTU","Waktu KTU","MM / Askep","Waktu Final"], traceRows);
 
-  const approvedRows = audit.approvedRows.map(r => [r.ID_Approved||"",r.Tanggal_Lembur||"",r.EmployeeNo||"",r.Nama_Karyawan||"",r.Department||"",r.Position||"",r.Code||"",r.Mill_Code||"",r.Jam_Mulai_Rencana||"",r.Jam_Selesai_Rencana||"",r.Total_Jam_Rencana||"",r.Detail_Rencana_Pekerjaan||"",r.Jam_Mulai_Realisasi||"",r.Jam_Selesai_Realisasi||"",r.Total_Jam_Realisasi||"",r.Detail_Realisasi_Pekerjaan||"",r.Approved_MM_At||""]);
+  const approvedRows = audit.approvedRows.map(r => [
+    r.ID_Approved || "", r.Tanggal_Lembur || "", r.EmployeeNo || "", r.Nama_Karyawan || "", r.Department || "", r.Position || "",
+    r.Code || "", r.Mill_Code || "", r.Jam_Mulai_Rencana || "", r.Jam_Selesai_Rencana || "", r.Total_Jam_Rencana || "",
+    r.Detail_Rencana_Pekerjaan || "", r.Jam_Mulai_Realisasi || "", r.Jam_Selesai_Realisasi || "", r.Total_Jam_Realisasi || "",
+    r.Detail_Realisasi_Pekerjaan || "", r.Approved_MM_At || r.Approved_Final_At || ""
+  ]);
   appendRowsToClosingWorkbook(wb, "Approved Final", ["ID Approved","Tanggal","NIK","Nama","Department","Position","Code","Mill","Mulai Rencana","Selesai Rencana","Total Rencana","Detail Rencana","Mulai Realisasi","Selesai Realisasi","Total Realisasi","Detail Realisasi","Waktu Final"], approvedRows);
   return wb;
 }
 
-async function exportPayrollClosingExcel() {
-  if (!isSuperAdmin() && !requirePermission("closing.payroll_export")) return;
-  if (typeof XLSX === "undefined") return alert("Library Excel tidak tersedia.");
-  const range = getClosingPeriodInputs("closing");
-  if (!validateFullCalendarMonthRange(range.from, range.to)) return;
-  const audit = getPayrollPeriodAudit(currentUser, range.from, range.to);
-  if (!audit.complete) {
-    await checkPayrollClosingPeriod();
-    return alert("Export ditolak. Masih ada Rencana/Realisasi yang belum Final Approved.");
+function renderClosingProgressBar(done, total) {
+  const pct = total > 0 ? Math.max(0, Math.min(100, done / total * 100)) : 0;
+  return `<div class="closing-progress-track"><span style="width:${pct.toFixed(1)}%"></span></div>`;
+}
+
+function renderClosingMillCard(mill, audit, exportRecord = null, mode = "monitor") {
+  const totalPlan = audit.plans.length;
+  const totalRea = audit.realizations.length;
+  const planFinal = audit.finalPlans.length;
+  const reaFinal = audit.finalRealisations.length;
+  const noData = audit.empty;
+  const complete = audit.complete && !noData;
+  const badge = noData
+    ? `<span class="closing-status-pill none">Belum ada transaksi</span>`
+    : complete
+      ? `<span class="closing-status-pill done">Lengkap</span>`
+      : `<span class="closing-status-pill wait">Belum lengkap</span>`;
+  const exportStatus = exportRecord?.Status === "EXPORTED_CONFIRMED" && exportRecord?.Data_Current !== false
+    ? `<span class="closing-status-pill done">Excel Personalia selesai</span>`
+    : exportRecord?.Status === "EXPORTED_CONFIRMED"
+      ? `<span class="closing-status-pill wait">Perlu ekspor ulang</span>`
+      : `<span class="closing-status-pill wait">Menunggu Excel Personalia</span>`;
+  const key = encodeURIComponent(mill);
+  return `<button type="button" class="closing-mill-card" onclick="window.openClosingMillModal(decodeURIComponent('${key}'))">
+    <span class="closing-mill-card-head"><strong>${escapeHtml(mill)}</strong>${badge}</span>
+    <span class="closing-mill-metric"><span>Rencana Approved MM</span><strong>${planFinal}/${totalPlan}</strong></span>
+    ${renderClosingProgressBar(planFinal, totalPlan)}
+    <span class="closing-mill-metric"><span>Realisasi Approved Final</span><strong>${reaFinal}/${totalRea}</strong></span>
+    ${renderClosingProgressBar(reaFinal, totalRea)}
+    ${mode === "admin" ? `<span class="closing-mill-export">${exportStatus}</span>` : `<span class="closing-mill-open">Lihat Department <span aria-hidden="true">›</span></span>`}
+  </button>`;
+}
+
+function renderClosingDepartmentCards(mill, data, range) {
+  const departments = getClosingDepartmentsForMill(mill, data);
+  if (!departments.length) return `<div class="closing-empty-state">Belum ada Department yang dapat dikenali dari Data Master atau transaksi pada ${escapeHtml(mill)}.</div>`;
+  return departments.map(dept => {
+    const audit = getDepartmentProgress(mill, dept, range, data);
+    const noData = audit.empty;
+    const complete = audit.complete && !noData;
+    const badge = noData
+      ? `<span class="closing-status-pill none">Belum ada transaksi</span>`
+      : complete
+        ? `<span class="closing-status-pill done">Lengkap</span>`
+        : `<span class="closing-status-pill wait">Belum lengkap</span>`;
+    const keyMill = encodeURIComponent(mill);
+    const keyDept = encodeURIComponent(dept);
+    return `<button type="button" class="closing-dept-card" onclick="window.openClosingDepartmentDates(decodeURIComponent('${keyMill}'),decodeURIComponent('${keyDept}'))">
+      <span class="closing-dept-card-head"><strong>${escapeHtml(dept)}</strong>${badge}</span>
+      <span class="closing-mill-metric"><span>Rencana</span><strong>${audit.planFinal}/${audit.planTotal}</strong></span>
+      <span class="closing-mill-metric"><span>Realisasi Final</span><strong>${audit.realizationFinal}/${audit.realizationTotal}</strong></span>
+      <span class="closing-dept-card-foot">Lihat detail tanggal <span aria-hidden="true">›</span></span>
+    </button>`;
+  }).join("");
+}
+
+function renderClosingDepartmentDates(mill, department, data, range) {
+  const dept = String(department || "").toUpperCase();
+  const plans = getClosingDataRows(data, "plans").filter(p =>
+    String(p.Mill_Code || "").toUpperCase() === mill && String(p.Department || "").toUpperCase() === dept && dateInClosingRange(p.Tanggal_Lembur, range.from, range.to));
+  const realizations = getClosingDataRows(data, "realizations").filter(r =>
+    String(r.Mill_Code || "").toUpperCase() === mill && String(r.Department || "").toUpperCase() === dept && dateInClosingRange(r.Tanggal_Lembur, range.from, range.to));
+  const startDate = new Date(`${range.from}T00:00:00`);
+  const endDate = new Date(`${range.to}T00:00:00`);
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+    return `<div class="closing-empty-state">Rentang tanggal periode tidak valid.</div>`;
   }
-  const wb = buildPayrollClosingWorkbook(currentUser, range, audit);
-  const periodKey = getClosingPeriodKey(range.from, range.to);
-  const fileName = `Closing_Payroll_${currentUser.User_ID}_${periodKey}.xlsx`;
-  XLSX.writeFile(wb, fileName, { bookType: "xlsx" });
-  const confirmSaved = confirm(`File ${fileName} sudah dikirim ke folder Download perangkat ini. Apakah Anda sudah memastikan file tersimpan dengan benar?`);
-  if (!confirmSaved) return;
-  const record = {
-    Period_Key: periodKey, Period_Start: range.from, Period_End: range.to,
-    Payroll_User_ID: currentUser.User_ID, Payroll_Name: currentUser.Nama_Lengkap || "",
-    Mill_Scope: currentUser.Mill_Code || "", Status: "EXPORTED_CONFIRMED",
-    Rencana_Count: audit.plans.length, Realisasi_Count: audit.realizations.length,
-    Approved_Count: audit.approvedRows.length, File_Name: fileName,
-    Exported_At: new Date().toISOString(), Confirmed_At: new Date().toISOString()
-  };
+  const dates = [];
+  for (const cursor = new Date(startDate); cursor <= endDate; cursor.setDate(cursor.getDate() + 1)) {
+    dates.push(`${cursor.getFullYear()}-${String(cursor.getMonth()+1).padStart(2,"0")}-${String(cursor.getDate()).padStart(2,"0")}`);
+  }
+  if (!dates.length) return `<div class="closing-empty-state">Tidak ada tanggal pada periode ini.</div>`;
+  return dates.map(date => {
+    const datePlans = plans.filter(p => p.Tanggal_Lembur === date);
+    const dateReas = realizations.filter(r => r.Tanggal_Lembur === date);
+    const plansDone = datePlans.filter(p => p.Status_Rencana === "Approved MM").length;
+    const reasDone = dateReas.filter(r => r.Status_Realisasi === "Approved Final").length;
+    const missingPlan = datePlans.length - plansDone;
+    const missingRea = dateReas.length - reasDone;
+    const allPlansHaveFinalRea = datePlans.length > 0 && datePlans.every(p =>
+      dateReas.some(r => String(r.ID_Rencana || "") === String(p.ID_Rencana || "") && r.Status_Realisasi === "Approved Final"));
+    const noActivity = datePlans.length === 0 && dateReas.length === 0;
+    const ok = !noActivity && missingPlan === 0 && missingRea === 0 && allPlansHaveFinalRea;
+    const status = noActivity
+      ? `<span class="closing-status-pill wait">Belum ada pengajuan</span>`
+      : ok
+        ? `<span class="closing-status-pill done">Final</span>`
+        : `<span class="closing-status-pill wait">Perlu diselesaikan</span>`;
+    const warning = noActivity
+      ? `Tidak ada transaksi tercatat. Belum dianggap Nihil; perlu mengikuti prosedur konfirmasi Nihil yang ditetapkan.`
+      : [
+          missingPlan ? `${missingPlan} Rencana belum Approved MM.` : "",
+          missingRea ? `${missingRea} Realisasi belum Approved Final.` : "",
+          !allPlansHaveFinalRea ? "Ada Rencana yang belum memiliki Realisasi Final terkait." : ""
+        ].filter(Boolean).join(" ");
+    return `<div class="closing-date-card"><div class="closing-date-card-head"><strong>${formatDateDDMMYYYY(date)}</strong>${status}</div>
+      <div class="closing-mill-metric"><span>Rencana Approved MM</span><strong>${plansDone}/${datePlans.length}</strong></div>
+      <div class="closing-mill-metric"><span>Realisasi Approved Final</span><strong>${reasDone}/${dateReas.length}</strong></div>
+      ${warning ? `<small class="closing-date-warning">${escapeHtml(warning)}</small>` : ""}
+    </div>`;
+  }).join("");
+}
+
+window.openClosingMillModal = function (mill) {
+  if (!canAccessPeriodClosingPanel()) return;
+  const target = String(mill || "").trim().toUpperCase();
+  if (!getUserMillsForClosing(currentUser).includes(target)) return alert("Mill tersebut tidak termasuk wilayah akses akun Anda.");
+  closingModalMill = target;
+  const range = getClosingPeriodInputs();
+  const title = document.getElementById("closing-mill-modal-title");
+  const body = document.getElementById("closing-mill-modal-body");
+  const back = document.getElementById("closing-modal-back");
+  if (title) title.textContent = `Monitoring Mill ${target}`;
+  if (back) back.classList.add("hidden");
+  if (body) body.innerHTML = `<p class="closing-modal-subtitle">Periode ${formatDateDDMMYYYY(range.from)} – ${formatDateDDMMYYYY(range.to)}. Pilih Department untuk melihat progres per tanggal.</p><div class="closing-dept-grid">${renderClosingDepartmentCards(target, closingMonitorData, range)}</div>`;
+  document.getElementById("closing-mill-modal")?.classList.remove("hidden");
+};
+
+window.openClosingDepartmentDates = function (mill, department) {
+  const targetMill = String(mill || "").toUpperCase();
+  if (!canAccessPeriodClosingPanel() || !getUserMillsForClosing(currentUser).includes(targetMill)) return;
+  if (!closingModalMill) closingModalMill = targetMill;
+  if (targetMill !== closingModalMill) return;
+  const targetDept = String(department || "").toUpperCase();
+  const range = getClosingPeriodInputs();
+  const title = document.getElementById("closing-mill-modal-title");
+  const body = document.getElementById("closing-mill-modal-body");
+  const back = document.getElementById("closing-modal-back");
+  if (title) title.textContent = `${targetDept} — ${closingModalMill}`;
+  if (back) back.classList.remove("hidden");
+  if (body) body.innerHTML = `<p class="closing-modal-subtitle">Status dokumen pada setiap tanggal di periode ${formatDateDDMMYYYY(range.from)} – ${formatDateDDMMYYYY(range.to)}.</p><div class="closing-date-list">${renderClosingDepartmentDates(closingModalMill, targetDept, closingMonitorData, range)}</div>`;
+  document.getElementById("closing-mill-modal")?.classList.remove("hidden");
+};
+
+window.backClosingDepartmentList = function () {
+  if (!closingModalMill) return;
+  window.openClosingMillModal(closingModalMill);
+};
+
+window.closeClosingMillModal = function () {
+  document.getElementById("closing-mill-modal")?.classList.add("hidden");
+  closingModalMill = "";
+};
+
+function getActiveUserLabel(user) {
+  const status = String(user?.Status_Aktif || "Aktif").trim().toLowerCase();
+  return status === "aktif" || status === "active";
+}
+
+function getClosingDataRevisionAt(audit) {
+  // Sidik data mencakup isi dokumen, bukan hanya jumlah/timestamp. Perubahan
+  // detail pada jumlah baris yang sama tetap mewajibkan Personalia ekspor ulang.
+  const rows = [
+    ...audit.plans.map(row => ({ type: "R", row })),
+    ...audit.realizations.map(row => ({ type: "A", row })),
+    ...audit.approvedRows.map(row => ({ type: "F", row }))
+  ].map(item => `${item.type}:${JSON.stringify(item.row)}`).sort();
+  const source = rows.join("\n");
+  let hashA = 2166136261;
+  let hashB = 5381;
+  for (let i = 0; i < source.length; i++) {
+    const code = source.charCodeAt(i);
+    hashA = Math.imul(hashA ^ code, 16777619) >>> 0;
+    hashB = ((hashB << 5) + hashB + code) >>> 0;
+  }
+  return `v2:${rows.length}:${source.length}:${hashA.toString(16)}:${hashB.toString(16)}`;
+}
+
+function getPersonaliaUsersByMill(users) {
+  const result = {};
+  const invalid = [];
+  (users || []).filter(u => isKeraniPersonalia(u) && getActiveUserLabel(u)).forEach(u => {
+    const mills = parseAllowedMills(u.Mill_Code || "");
+    if (mills.length !== 1 || mills[0] === "ALL" || !ALL_20_MILLS.includes(mills[0])) {
+      invalid.push(u.User_ID || "Akun Personalia tanpa ID");
+      return;
+    }
+    (result[mills[0]] ||= []).push(u);
+  });
+  return { byMill: result, invalid };
+}
+
+function summarizeClosingAudit(audit) {
+  const incompletePlan = audit.plans.length - audit.finalPlans.length;
+  const incompleteRea = audit.realizations.length - audit.finalRealisations.length;
+  return { incompletePlan, incompleteRea, complete: audit.complete };
+}
+
+async function renderPeriodClosingPanel() {
+  const panel = document.getElementById("period-closing-panel");
+  if (!panel) return;
+  const allowed = canAccessPeriodClosingPanel();
+  panel.classList.toggle("hidden", !allowed);
+  if (!allowed) return;
+  const range = getClosingPeriodInputs();
+  if (!validateFullCalendarMonthRange(range.from, range.to, false)) return;
+  const role = String(currentUser?.Role || "").trim().toUpperCase();
+  const isAdminViewer = canManageGlobalClosingPeriod();
+  const isPayrollViewer = role === "PAYROLL";
+  const isPersonaliaViewer = canExportPersonaliaClosing();
+  const ownSummary = document.getElementById("closing-own-summary");
+  const payrollArea = document.getElementById("closing-payroll-monitoring");
+  const personaliaArea = document.getElementById("closing-personalia-monitoring");
+  const adminArea = document.getElementById("closing-admin-monitoring");
+  const exportBtn = document.getElementById("btn-personalia-closing-export");
+  const switchBtn = document.getElementById("btn-global-period-switch");
+  payrollArea?.classList.toggle("hidden", !isPayrollViewer);
+  personaliaArea?.classList.toggle("hidden", !isPersonaliaViewer);
+  adminArea?.classList.toggle("hidden", !isAdminViewer);
+  exportBtn?.classList.toggle("hidden", !isPersonaliaViewer);
+  switchBtn?.classList.toggle("hidden", !isAdminViewer);
+
   try {
-    await set(ref(db, getClosingStatusPath("Payroll", periodKey, currentUser.User_ID)), record);
-    alert("Status Closing Payroll tersimpan. Super Admin dapat melihat bahwa ekspor wilayah Anda sudah selesai.");
-    await renderPeriodClosingPanel();
+    let mills = [];
+    if (isAdminViewer) mills = [...ALL_20_MILLS];
+    else mills = getUserMillsForClosing(currentUser);
+    closingMonitorData = await loadClosingDataForScope(mills, isAdminViewer);
+
+    if (isPayrollViewer) {
+      const cards = document.getElementById("closing-payroll-mill-grid");
+      const allowedMills = getUserMillsForClosing(currentUser);
+      const audits = allowedMills.map(mill => ({ mill, audit: getPeriodAuditForMills([mill], range.from, range.to, closingMonitorData) }));
+      const readyCount = audits.filter(x => x.audit.complete && !x.audit.empty).length;
+      if (ownSummary) ownSummary.innerHTML = `<strong>Monitoring Payroll — Periode ${formatDateDDMMYYYY(range.from)} – ${formatDateDDMMYYYY(range.to)}</strong><br>Wilayah dalam tanggung jawab Anda: ${allowedMills.length}. ${readyCount} wilayah memiliki seluruh transaksi yang sudah final. Payroll hanya memonitor dan tidak memiliki tombol Download Excel Closing.`;
+      if (cards) cards.innerHTML = audits.length
+        ? audits.map(x => renderClosingMillCard(x.mill, x.audit, null, "monitor")).join("")
+        : `<div class="closing-empty-state">Tidak ada Mill yang terdaftar pada cakupan akun Payroll ini.</div>`;
+    }
+
+    if (isPersonaliaViewer) {
+      const mill = getSinglePersonaliaMill(currentUser);
+      const audit = getPeriodAuditForMills([mill], range.from, range.to, closingMonitorData);
+      const departments = getClosingDepartmentsForMill(mill, closingMonitorData);
+      const deptReady = departments.filter(dept => {
+        const d = getDepartmentProgress(mill, dept, range, closingMonitorData);
+        return d.complete && !d.empty;
+      }).length;
+      const summaryEl = document.getElementById("closing-personalia-summary");
+      const deptEl = document.getElementById("closing-personalia-dept-grid");
+      const exportReady = audit.complete && !audit.empty;
+      if (summaryEl) {
+        summaryEl.innerHTML = `<div class="closing-personalia-head"><div><strong>Wilayah ${escapeHtml(mill)}</strong><span>Kerani Personalia hanya dapat mengunduh satu wilayah ini, mencakup seluruh Department.</span></div><span class="closing-status-pill ${exportReady ? "done" : "wait"}">${exportReady ? "Siap Diekspor" : "Belum Siap"}</span></div>
+          <div class="closing-personalia-stats"><div><strong>${audit.finalPlans.length}/${audit.plans.length}</strong><small>Rencana Approved MM</small></div><div><strong>${audit.finalRealisations.length}/${audit.realizations.length}</strong><small>Realisasi Approved Final</small></div><div><strong>${deptReady}/${departments.length}</strong><small>Department ada transaksi &amp; final</small></div></div>
+          ${audit.empty ? `<p class="closing-date-warning">Belum ada transaksi pada Mill ini di periode aktif.</p>` : audit.complete ? `<p class="closing-success-note">Seluruh transaksi yang tercatat sudah memenuhi status final.</p>` : `<p class="closing-date-warning">Masih ada ${audit.problems.length} masalah Approval yang harus diselesaikan sebelum ekspor.</p>`}`;
+      }
+      if (deptEl) deptEl.innerHTML = `<div class="closing-dept-grid">${renderClosingDepartmentCards(mill, closingMonitorData, range)}</div>`;
+      if (exportBtn) exportBtn.disabled = !exportReady;
+    }
+
+    if (isAdminViewer) {
+      const [usersSnap, exportSnap] = await Promise.all([
+        get(ref(db, "Users")), get(ref(db, getClosingStatusPath("Personalia_Exports", getClosingPeriodKey(range.from, range.to))))
+      ]);
+      const users = usersSnap.exists() ? Object.values(usersSnap.val()) : [];
+      const exportStatuses = exportSnap.exists() ? exportSnap.val() : {};
+      const personaliaMap = getPersonaliaUsersByMill(users);
+      const millAudits = ALL_20_MILLS.map(mill => {
+        const audit = getPeriodAuditForMills([mill], range.from, range.to, closingMonitorData);
+        const exportRecord = exportStatuses[sanitizeKey(mill)] || {};
+        const exportCurrent = exportRecord.Status === "EXPORTED_CONFIRMED" &&
+          Number(exportRecord.Rencana_Count ?? -1) === audit.plans.length &&
+          Number(exportRecord.Realisasi_Count ?? -1) === audit.realizations.length &&
+          String(exportRecord.Data_Revision_At || "") === getClosingDataRevisionAt(audit);
+        return {
+          mill, audit, exportRecord: { ...exportRecord, Data_Current: exportCurrent }, exportCurrent,
+          personaliaUsers: personaliaMap.byMill[mill] || []
+        };
+      });
+      const auditReadyCount = millAudits.filter(x => x.audit.complete && !x.audit.empty).length;
+      const exportReadyCount = millAudits.filter(x => x.exportCurrent).length;
+      const assignmentReadyCount = millAudits.filter(x => x.personaliaUsers.length > 0).length;
+      const invalidAccounts = personaliaMap.invalid;
+      const pending = millAudits.filter(x => !x.audit.complete || x.audit.empty || !x.personaliaUsers.length ||
+        !x.exportCurrent);
+      const canSwitch = pending.length === 0 && invalidAccounts.length === 0;
+      const grid = document.getElementById("closing-admin-mill-grid");
+      if (grid) grid.innerHTML = millAudits.map(x => renderClosingMillCard(x.mill, x.audit, x.exportRecord, "admin")).join("");
+      const stats = document.getElementById("closing-admin-stats");
+      if (stats) stats.innerHTML = `<div><strong>${auditReadyCount}/20</strong><small>Mill dengan seluruh transaksi final</small></div><div><strong>${exportReadyCount}/20</strong><small>Excel Personalia dikonfirmasi</small></div><div><strong>${assignmentReadyCount}/20</strong><small>Mill memiliki akun Personalia aktif</small></div>`;
+      if (ownSummary) {
+        const next = getNextCalendarMonthRange(range.from, range.to);
+        ownSummary.innerHTML = `<strong>Monitoring Global Admin — Periode ${formatDateDDMMYYYY(range.from)} – ${formatDateDDMMYYYY(range.to)}</strong><br>Transaksi final: ${auditReadyCount}/20 Mill · Ekspor Personalia: ${exportReadyCount}/20 Mill · Akun Personalia aktif: ${assignmentReadyCount}/20 Mill.${pending.length ? `<br><span class="closing-date-warning">Pindah periode masih terkunci pada ${pending.length} Mill. Periksa status tiap Mill di bawah.</span>` : `<br><span class="closing-success-note">Semua persyaratan terpantau selesai. Periode berikutnya: ${formatDateDDMMYYYY(next.from)} – ${formatDateDDMMYYYY(next.to)}.</span>`}${invalidAccounts.length ? `<br><span class="closing-date-warning">Akun Personalia dengan akses wilayah tidak valid: ${invalidAccounts.map(escapeHtml).join(", ")}</span>` : ""}`;
+      }
+      if (switchBtn) {
+        switchBtn.disabled = !canSwitch;
+        switchBtn.textContent = `Pindah ke Periode ${new Date(`${getNextCalendarMonthRange(range.from, range.to).from}T00:00:00`).toLocaleDateString("id-ID", { month: "long", year: "numeric" })}`;
+      }
+    }
   } catch (err) {
-    console.error("Gagal menyimpan status Closing Payroll", err);
-    alert("Excel sudah diunduh, tetapi status Closing belum tersimpan di Firebase. Hubungi Admin sebelum menganggap tugas selesai.");
+    console.error("Gagal memuat Monitoring Periode SPPL:", err);
+    if (ownSummary) ownSummary.textContent = "Monitoring periode gagal dimuat. Periksa koneksi Firebase dan hak akses wilayah.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (switchBtn) switchBtn.disabled = true;
   }
 }
 
+async function exportPersonaliaClosingExcel() {
+  if (!canExportPersonaliaClosing()) return alert("Download Excel Closing hanya untuk Kerani Personalia dengan satu wilayah yang valid.");
+  if (typeof XLSX === "undefined") return alert("Library Excel tidak tersedia. Periksa koneksi lalu muat ulang aplikasi.");
+  const mill = getSinglePersonaliaMill(currentUser);
+  const range = getClosingPeriodInputs();
+  if (!validateFullCalendarMonthRange(range.from, range.to)) return;
+  try {
+    const freshData = await loadClosingDataForScope([mill], false);
+    closingMonitorData = freshData;
+    const audit = getPeriodAuditForMills([mill], range.from, range.to, freshData);
+    if (!audit.complete || audit.empty) {
+      await renderPeriodClosingPanel();
+      const examples = audit.problems.slice(0, 8).map(x => `• ${x}`).join("\n");
+      return alert(`Download Excel belum diizinkan. Semua Rencana wajib Approved MM dan setiap Realisasi wajib Approved Final.\n\n${examples || "Belum ada transaksi pada Mill ini dalam periode aktif."}${audit.problems.length > 8 ? `\n…dan ${audit.problems.length - 8} masalah lainnya.` : ""}`);
+    }
+    const wb = buildPersonaliaClosingWorkbook(currentUser, mill, range, audit);
+    const periodKey = getClosingPeriodKey(range.from, range.to);
+    const fileName = `Closing_SPPL_${mill}_${periodKey}.xlsx`;
+    XLSX.writeFile(wb, fileName, { bookType: "xlsx" });
+    const confirmed = confirm(`File ${fileName} sudah dikirim ke folder Download perangkat ini. Apakah Anda sudah memastikan file tersimpan dengan benar?`);
+    if (!confirmed) return;
+    const record = {
+      Period_Key: periodKey, Period_Start: range.from, Period_End: range.to,
+      Mill_Code: mill, Personalia_User_ID: currentUser.User_ID || "",
+      Personalia_Name: currentUser.Nama_Lengkap || "", Department_Scope: "ALL",
+      Status: "EXPORTED_CONFIRMED", Rencana_Count: audit.plans.length,
+      Rencana_Final_Count: audit.finalPlans.length, Realisasi_Count: audit.realizations.length,
+      Realisasi_Final_Count: audit.finalRealisations.length, Approved_Count: audit.approvedRows.length,
+      Data_Revision_At: getClosingDataRevisionAt(audit),
+      File_Name: fileName, Exported_At: new Date().toISOString(), Confirmed_At: new Date().toISOString()
+    };
+    await set(ref(db, getClosingStatusPath("Personalia_Exports", periodKey, mill)), record);
+    alert(`Excel Closing wilayah ${mill} berhasil dicatat. Admin dapat melihat bahwa ekspor wilayah Anda sudah selesai.`);
+    await renderPeriodClosingPanel();
+  } catch (err) {
+    console.error("Gagal mengekspor Excel Closing Personalia:", err);
+    alert(`Ekspor Excel gagal atau status ekspor tidak tersimpan: ${err.message || err}`);
+  }
+}
+window.exportPersonaliaClosingExcel = exportPersonaliaClosingExcel;
+
 function getNextCalendarMonthRange(from, to) {
   const base = new Date(`${from}T00:00:00`);
-  if (Number.isNaN(base.getTime())) throw new Error("Periode saat ini tidak valid.");
+  if (Number.isNaN(base.getTime())) throw new Error("Periode aktif tidak valid.");
   const first = new Date(base.getFullYear(), base.getMonth() + 1, 1);
   const last = new Date(first.getFullYear(), first.getMonth() + 1, 0);
   const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   return { from: iso(first), to: iso(last) };
 }
 
-async function forceNextClosingPeriodForTest() {
-  if (!canForceClosingPeriodSwitch()) return alert("Pindah periode paksa hanya dapat dilakukan Admin atau Super Admin.");
-  const currentRange = getClosingPeriodInputs("closing");
+async function switchGlobalClosingPeriod() {
+  if (!canManageGlobalClosingPeriod()) return alert("Hanya Admin/Super Admin yang dapat memindahkan periode global.");
+  const currentRange = getClosingPeriodInputs();
   if (!validateFullCalendarMonthRange(currentRange.from, currentRange.to)) return;
-  let nextRange;
-  try { nextRange = getNextCalendarMonthRange(currentRange.from, currentRange.to); }
-  catch (err) { return alert(err.message || "Tidak dapat menentukan periode berikutnya."); }
-  const fromLabel = `${formatDateDDMMYYYY(currentRange.from)} – ${formatDateDDMMYYYY(currentRange.to)}`;
-  const toLabel = `${formatDateDDMMYYYY(nextRange.from)} – ${formatDateDDMMYYYY(nextRange.to)}`;
-  const accepted = confirm(
-    `PINDAH PERIODE PAKSA — UJI COBA\n\nDari: ${fromLabel}\nKe: ${toLabel}\n\nProses ini melewati pemeriksaan bahwa Payroll dan ZIP Personalia telah selesai. Ini hanya mengganti periode yang sedang ditampilkan/dimonitor. Data transaksi tidak dipindahkan, tidak diarsipkan, dan tidak dihapus. Lanjutkan?`
-  );
-  if (!accepted) return;
-  const actor = {
-    From_Period: currentRange,
-    To_Period: nextRange,
-    Actor_User_ID: currentUser?.User_ID || "",
-    Actor_Name: currentUser?.Nama_Lengkap || "",
-    Actor_Role: currentUser?.Role || "",
-    Action: "FORCE_SWITCH_FOR_TEST",
-    Is_Test_Override: true,
-    Created_At: new Date().toISOString()
-  };
+  const periodKey = getClosingPeriodKey(currentRange.from, currentRange.to);
+  const switchBtn = document.getElementById("btn-global-period-switch");
+  if (switchBtn) switchBtn.disabled = true;
   try {
-    const auditKey = `${Date.now()}_${sanitizeKey(currentUser?.User_ID || "ADMIN")}`;
-    await set(ref(db, `${CLOSING_TRACKING_ROOT}/Period_Overrides/${auditKey}`), actor);
-    ["closing-date-from", "sakit-bulk-date-from"].forEach(id => {
-      const el = document.getElementById(id); if (el) el.value = nextRange.from;
+    const [activeSnap, usersSnap, exportSnap, freshData] = await Promise.all([
+      get(ref(db, ACTIVE_CLOSING_PERIOD_PATH)), get(ref(db, "Users")),
+      get(ref(db, getClosingStatusPath("Personalia_Exports", periodKey))),
+      loadClosingDataForScope(ALL_20_MILLS, true)
+    ]);
+    const active = activeSnap.exists() ? activeSnap.val() : null;
+    if (!active || getClosingPeriodKey(active.Period_Start, active.Period_End) !== periodKey) {
+      throw new Error("Periode global sudah berubah dari perangkat Admin lain. Segarkan dashboard sebelum melanjutkan.");
+    }
+    const users = usersSnap.exists() ? Object.values(usersSnap.val()) : [];
+    const exportStatuses = exportSnap.exists() ? exportSnap.val() : {};
+    const personaliaMap = getPersonaliaUsersByMill(users);
+    const problems = [];
+    ALL_20_MILLS.forEach(mill => {
+      const audit = getPeriodAuditForMills([mill], currentRange.from, currentRange.to, freshData);
+      if (audit.empty) problems.push(`${mill}: belum ada transaksi pada periode ini; pastikan status kegiatan/Nihil sebelum pindah periode.`);
+      audit.problems.slice(0, 4).forEach(p => problems.push(`${mill}: ${p}`));
+      if (!(personaliaMap.byMill[mill] || []).length) problems.push(`${mill}: belum ada akun Kerani Personalia aktif dengan satu wilayah.`);
+      const exportRecord = exportStatuses[sanitizeKey(mill)] || {};
+      if (exportRecord.Status !== "EXPORTED_CONFIRMED") {
+        problems.push(`${mill}: Excel Personalia belum dikonfirmasi selesai diunduh.`);
+      } else if (Number(exportRecord.Rencana_Count || -1) !== audit.plans.length ||
+        Number(exportRecord.Realisasi_Count || -1) !== audit.realizations.length ||
+        String(exportRecord.Data_Revision_At || "") !== getClosingDataRevisionAt(audit)) {
+        problems.push(`${mill}: data Approval berubah setelah Excel Personalia terakhir diunduh; Personalia harus mengunduh ulang.`);
+      }
     });
-    ["closing-date-to", "sakit-bulk-date-to"].forEach(id => {
-      const el = document.getElementById(id); if (el) el.value = nextRange.to;
+    if (personaliaMap.invalid.length) problems.push(`Akun Personalia memiliki cakupan wilayah tidak valid: ${personaliaMap.invalid.join(", ")}.`);
+    if (problems.length) {
+      await renderPeriodClosingPanel();
+      const sample = problems.slice(0, 15).map(p => `• ${p}`).join("\n");
+      throw new Error(`Periode belum boleh dipindahkan. Ditemukan ${problems.length} kendala:\n${sample}${problems.length > 15 ? `\n…dan ${problems.length - 15} kendala lainnya.` : ""}`);
+    }
+    const nextRange = getNextCalendarMonthRange(currentRange.from, currentRange.to);
+    const nextPeriod = {
+      Period_Start: nextRange.from, Period_End: nextRange.to,
+      Period_Key: getClosingPeriodKey(nextRange.from, nextRange.to),
+      Updated_By: currentUser.User_ID || "", Updated_Name: currentUser.Nama_Lengkap || "",
+      Updated_At: new Date().toISOString(), Previous_Period_Key: periodKey
+    };
+    const proceed = confirm(
+      `Anda akan memindahkan PERIODE GLOBAL seluruh akun SPPL dari ${formatDateDDMMYYYY(currentRange.from)} – ${formatDateDDMMYYYY(currentRange.to)} ke ${formatDateDDMMYYYY(nextRange.from)} – ${formatDateDDMMYYYY(nextRange.to)}.\n\nData periode lama tidak dihapus. Lanjutkan?`
+    );
+    if (!proceed) return;
+    const historyKey = `${Date.now()}_${sanitizeKey(currentUser.User_ID || "ADMIN")}`;
+    const historyRecord = {
+      From_Period: currentRange, To_Period: nextRange,
+      Actor_User_ID: currentUser.User_ID || "", Actor_Name: currentUser.Nama_Lengkap || "",
+      Actor_Role: currentUser.Role || "", Action: "GLOBAL_PERIOD_SWITCH",
+      Approved_Rencana_Count: freshData.plans.filter(p => dateInClosingRange(p.Tanggal_Lembur, currentRange.from, currentRange.to) && p.Status_Rencana === "Approved MM").length,
+      Approved_Realisasi_Count: freshData.realizations.filter(r => dateInClosingRange(r.Tanggal_Lembur, currentRange.from, currentRange.to) && r.Status_Realisasi === "Approved Final").length,
+      Personalia_Exported_Mills: ALL_20_MILLS, Created_At: new Date().toISOString()
+    };
+    await update(ref(db), {
+      [ACTIVE_CLOSING_PERIOD_PATH]: nextPeriod,
+      [`${CLOSING_TRACKING_ROOT}/Period_History/${historyKey}`]: historyRecord
     });
-    localStorage.setItem("sppl_closing_period_range", JSON.stringify(nextRange));
+    applyGlobalClosingPeriod(nextPeriod);
+    alert(`Periode global berhasil dipindahkan ke ${formatDateDDMMYYYY(nextRange.from)} – ${formatDateDDMMYYYY(nextRange.to)}. Semua akun akan mengikuti periode baru. Data transaksi periode sebelumnya tetap tersimpan dan tidak dihapus.`);
     await renderPeriodClosingPanel();
-    alert(`Periode berhasil dipindahkan untuk uji coba ke ${toLabel}. Data lama tetap aman dan tidak dihapus.`);
   } catch (err) {
-    console.error("Pindah periode paksa gagal", err);
-    alert(`Gagal mencatat perpindahan periode ke Firebase: ${err.message || err}. Periode tidak diubah.`);
-  }
-}
-
-async function confirmPersonaliaZipByPayroll(mill) {
-  if (!canVerifyPersonaliaZip()) return alert("Hanya Payroll yang dapat memberi status OKE pada ZIP Personalia.");
-  const normalizedMill = String(mill || "").trim().toUpperCase();
-  if (!ALL_20_MILLS.includes(normalizedMill) || !canAccessMill(currentUser, normalizedMill)) {
-    return alert("Mill tersebut tidak termasuk wilayah Payroll Anda.");
-  }
-  const range = getClosingPeriodInputs("closing");
-  if (!validateFullCalendarMonthRange(range.from, range.to)) return;
-  const periodKey = getClosingPeriodKey(range.from, range.to);
-  const statusPath = getClosingStatusPath("Personalia", periodKey, normalizedMill);
-  try {
-    const snap = await get(ref(db, statusPath));
-    if (!snap.exists() || snap.val()?.Status !== "DOWNLOADED_CONFIRMED") {
-      return alert(`ZIP Personalia untuk ${normalizedMill} belum dikonfirmasi selesai diunduh. Payroll belum dapat menandai OKE.`);
-    }
-    const record = snap.val();
-    if (record.Payroll_Verified === true) return alert(`ZIP ${normalizedMill} sudah berstatus OKE oleh Payroll.`);
-    await update(ref(db, statusPath), {
-      Payroll_Verified: true,
-      Payroll_Verified_Status: "OK",
-      Payroll_Verified_By: currentUser.User_ID || "",
-      Payroll_Verified_Name: currentUser.Nama_Lengkap || "",
-      Payroll_Verified_At: new Date().toISOString()
-    });
-    alert(`ZIP Personalia ${normalizedMill} berhasil ditandai OKE oleh Payroll. Status ini sekarang dapat dilihat Admin dan Super Admin.`);
+    console.error("Pindah periode global gagal:", err);
+    alert(err.message || `Pindah periode gagal: ${err}`);
     await renderPeriodClosingPanel();
-  } catch (err) {
-    console.error("Verifikasi ZIP Personalia oleh Payroll gagal", err);
-    alert(`Gagal menyimpan verifikasi Payroll: ${err.message || err}`);
+  } finally {
+    if (switchBtn && canManageGlobalClosingPeriod()) switchBtn.disabled = false;
   }
 }
-
-async function renderPeriodClosingPanel() {
-  const panel = document.getElementById("period-closing-panel");
-  if (!panel || !canAccessPeriodClosingPanel()) return;
-  panel.classList.remove("hidden");
-  const range = getClosingPeriodInputs("closing");
-  if (!range.from || !range.to) return;
-  const periodKey = getClosingPeriodKey(range.from, range.to);
-  const ownSummary = document.getElementById("closing-own-summary");
-  const statusBody = document.getElementById("closing-payroll-status-tbody");
-  const adminArea = document.getElementById("closing-payroll-admin-area");
-  const payrollVerifyArea = document.getElementById("closing-personalia-payroll-area");
-  const payrollVerifyBody = document.getElementById("closing-personalia-payroll-tbody");
-  const exportBtn = document.getElementById("btn-closing-export");
-  const checkBtn = document.getElementById("btn-closing-check");
-  const forceBtn = document.getElementById("btn-force-closing-period");
-  const role = String(currentUser?.Role || "").trim().toUpperCase();
-  const adminViewer = isSuperAdmin() || role === "ADMIN";
-  const payrollViewer = role === "PAYROLL";
-  if (exportBtn) exportBtn.classList.toggle("hidden", !payrollViewer);
-  if (checkBtn) checkBtn.classList.toggle("hidden", !payrollViewer);
-  if (forceBtn) forceBtn.classList.toggle("hidden", !canForceClosingPeriodSwitch());
-  payrollVerifyArea?.classList.toggle("hidden", !payrollViewer);
-  adminArea?.classList.toggle("hidden", !adminViewer);
-
-  try {
-    const personSnap = await get(ref(db, getClosingStatusPath("Personalia", periodKey)));
-    const personStatuses = personSnap.exists() ? personSnap.val() : {};
-    const docsByMill = {};
-    allSakitItd.filter(d => dateInClosingRange(d.Tanggal_Lembur, range.from, range.to) && Boolean(d.Attachment_Data))
-      .forEach(d => {
-        const mill = String(d.Mill_Code || "").trim().toUpperCase();
-        if (ALL_20_MILLS.includes(mill)) docsByMill[mill] = (docsByMill[mill] || 0) + 1;
-      });
-    const zipDoneCount = ALL_20_MILLS.filter(mill => personStatuses[sanitizeKey(mill)]?.Status === "DOWNLOADED_CONFIRMED").length;
-    const payrollVerifiedCount = ALL_20_MILLS.filter(mill => personStatuses[sanitizeKey(mill)]?.Payroll_Verified === true || personStatuses[sanitizeKey(mill)]?.Payroll_Verified_Status === "OK").length;
-
-    if (payrollViewer && payrollVerifyBody) {
-      const scopeMills = getUserMillsForClosing(currentUser).filter(mill => ALL_20_MILLS.includes(mill));
-      payrollVerifyBody.innerHTML = scopeMills.length ? scopeMills.map(mill => {
-        const record = personStatuses[sanitizeKey(mill)] || {};
-        const zipDone = record.Status === "DOWNLOADED_CONFIRMED";
-        const verified = record.Payroll_Verified === true || record.Payroll_Verified_Status === "OK";
-        const zipLabel = zipDone ? "ZIP selesai" : "Menunggu ZIP Personalia";
-        const payrollLabel = verified ? "OKE Payroll" : zipDone ? "Menunggu pemeriksaan Payroll" : "Belum dapat diverifikasi";
-        const action = verified
-          ? `<span class="closing-status-pill done">✅ Sudah OKE</span>`
-          : `<button type="button" class="btn btn-sm btn-success" ${zipDone ? "" : "disabled"} onclick="confirmPersonaliaZipByPayroll('${mill}')">✅ Tandai OKE</button>`;
-        return `<tr><td><strong>${escapeHtml(mill)}</strong></td><td>${docsByMill[mill] || 0}</td><td><span class="closing-status-pill ${zipDone ? "done" : "wait"}">${zipLabel}</span></td><td><span class="closing-status-pill ${verified ? "done" : "wait"}">${payrollLabel}</span></td><td>${escapeHtml(record.Personalia_User_ID || "-")}</td><td>${action}</td></tr>`;
-      }).join("") : `<tr><td colspan="6" style="text-align:center;color:#64748b;">Tidak ada Mill dalam cakupan Payroll ini.</td></tr>`;
-    }
-
-    if (adminViewer) {
-      const [usersSnap, statusSnap] = await Promise.all([
-        get(ref(db, "Users")), get(ref(db, getClosingStatusPath("Payroll", periodKey)))
-      ]);
-      const users = usersSnap.exists() ? Object.values(usersSnap.val()) : [];
-      const statuses = statusSnap.exists() ? statusSnap.val() : {};
-      const payrolls = users.filter(u => String(u.Role || "").toUpperCase() === "PAYROLL" && String(u.Status_Aktif || "Aktif").toLowerCase() === "aktif");
-      if (statusBody) {
-        statusBody.innerHTML = payrolls.length ? payrolls.map(u => {
-          const status = statuses[sanitizeKey(u.User_ID)] || {};
-          const done = status.Status === "EXPORTED_CONFIRMED";
-          return `<tr><td><strong>${escapeHtml(u.User_ID)}</strong><br><small>${escapeHtml(u.Nama_Lengkap||"")}</small></td><td>${escapeHtml(u.Mill_Code||"-")}</td><td>${status.Rencana_Count ?? "-"}</td><td>${status.Realisasi_Count ?? "-"}</td><td><span class="closing-status-pill ${done?"done":"wait"}">${done?"Selesai":"Belum selesai"}</span></td><td>${escapeHtml(status.Confirmed_At || "-")}</td></tr>`;
-        }).join("") : `<tr><td colspan="6" style="text-align:center;color:#64748b;">Tidak ditemukan akun Payroll aktif.</td></tr>`;
-      }
-      const verifiedMills = ALL_20_MILLS.filter(mill => {
-        const record = personStatuses[sanitizeKey(mill)] || {};
-        return record.Payroll_Verified === true || record.Payroll_Verified_Status === "OK";
-      });
-      const adminPersonBody = document.getElementById("closing-personalia-status-tbody");
-      if (adminPersonBody) {
-        adminPersonBody.innerHTML = verifiedMills.length ? verifiedMills.map(mill => {
-          const record = personStatuses[sanitizeKey(mill)] || {};
-          return `<tr><td><strong>${escapeHtml(mill)}</strong></td><td>${record.File_Count ?? "-"}</td><td><span class="closing-status-pill done">✅ ZIP OKE Payroll</span></td><td>${escapeHtml(record.Personalia_User_ID || "-")}</td><td>${escapeHtml(record.Payroll_Verified_By || "-")}</td><td>${escapeHtml(record.Payroll_Verified_At || "-")}</td></tr>`;
-        }).join("") : `<tr><td colspan="6" style="text-align:center;color:#64748b;">Belum ada ZIP Personalia yang disetujui OKE oleh Payroll.</td></tr>`;
-      }
-      const doneCount = payrolls.filter(u => statuses[sanitizeKey(u.User_ID)]?.Status === "EXPORTED_CONFIRMED").length;
-      const finalStatus = document.getElementById("closing-finalize-status");
-      if (finalStatus) finalStatus.textContent = `Payroll: ${doneCount}/${payrolls.length} selesai · ZIP Personalia: ${zipDoneCount}/20 Mill selesai · OKE Payroll: ${payrollVerifiedCount}/20 Mill. Final Closing tetap terkunci sampai arsip internal terverifikasi dan backend penghapusan aman tersedia.`;
-      const btn = document.getElementById("btn-finalize-period-closing");
-      if (btn) btn.disabled = true;
-      if (ownSummary) ownSummary.innerHTML = `<strong>Monitoring Closing ${isSuperAdmin() ? "Super Admin" : "Admin"}</strong><br>Periode ${formatDateDDMMYYYY(range.from)} – ${formatDateDDMMYYYY(range.to)}<br>${doneCount} dari ${payrolls.length} akun Payroll sudah menyatakan file Excel tersimpan. ZIP Personalia OKE: ${payrollVerifiedCount}/20 Mill.`;
-    } else if (payrollViewer) {
-      if (ownSummary) {
-        ownSummary.innerHTML = `<strong>Closing Arsip Personalia — Verifikasi oleh Payroll</strong><br>Periode ${formatDateDDMMYYYY(range.from)} – ${formatDateDDMMYYYY(range.to)}<br>ZIP Personalia selesai: ${zipDoneCount}/20 Mill · Sudah OKE: ${payrollVerifiedCount}/20 Mill.<br>Periksa setiap Mill. Tombol Tandai OKE aktif setelah Personalia mengonfirmasi ZIP selesai diunduh.`;
-      }
-    }
-  } catch (err) {
-    console.warn("Gagal memuat status Closing Payroll/Personalia", err);
-    if (ownSummary) ownSummary.textContent = "Tidak dapat membaca status Closing. Periksa koneksi Firebase.";
-  }
-}
+window.switchGlobalClosingPeriod = switchGlobalClosingPeriod;
 
 async function downloadSakitAttachmentsBulk() {
   if (!isKeraniPersonalia(currentUser) || !requirePermission("sakit.download_bulk")) {
@@ -5882,12 +6343,8 @@ async function downloadSakitAttachmentsBulk() {
   }
 }
 
-window.checkPayrollClosingPeriod = checkPayrollClosingPeriod;
-window.exportPayrollClosingExcel = exportPayrollClosingExcel;
 window.renderPeriodClosingPanel = renderPeriodClosingPanel;
 window.downloadSakitAttachmentsBulk = downloadSakitAttachmentsBulk;
-window.forceNextClosingPeriodForTest = forceNextClosingPeriodForTest;
-window.confirmPersonaliaZipByPayroll = confirmPersonaliaZipByPayroll;
 
 // =========================================================================
 // 10B. VIEW C2: DASHBOARD VERIFIKASI SURAT SAKIT (S), ITD & CUTI (CT)
