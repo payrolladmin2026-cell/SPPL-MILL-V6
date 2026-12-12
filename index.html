@@ -305,9 +305,16 @@
           </div>
         </div>
 
-        <div class="filter-bar">
-          <input type="date" id="filter-sakit-date" />
-          <select id="filter-sakit-jenis">
+        <div class="filter-bar sakit-filter-bar">
+          <div class="sakit-date-field">
+            <label for="filter-sakit-date-from">Tanggal Awal</label>
+            <input type="date" id="filter-sakit-date-from" aria-label="Tanggal awal filter" />
+          </div>
+          <div class="sakit-date-field">
+            <label for="filter-sakit-date-to">Tanggal Akhir</label>
+            <input type="date" id="filter-sakit-date-to" aria-label="Tanggal akhir filter" />
+          </div>
+          <select id="filter-sakit-jenis" aria-label="Filter jenis ketidakhadiran">
             <option value="ALL">Semua Jenis (S, ITD, CT, P1 &amp; M)</option>
             <option value="S">S (Sakit)</option>
             <option value="ITD">ITD (Izin Tidak Dibayar)</option>
@@ -315,7 +322,7 @@
             <option value="M">M (Mangkir — SP 1 / SP 2 / SP 3)</option>
             <option value="P1">P1 (Izin Dibayar)</option>
           </select>
-          <select id="filter-sakit-status">
+          <select id="filter-sakit-status" aria-label="Filter status verifikasi">
             <option value="ALL">Semua Status Verifikasi</option>
             <option value="Wajib Attachment Dokumen">Wajib Attachment Dokumen</option>
             <option value="Pending Approval KTU">Pending Approval KTU</option>
@@ -323,7 +330,7 @@
             <option value="Rejected KTU">Ditolak KTU (Upload Ulang)</option>
           </select>
           <button class="btn btn-primary" onclick="renderSakitItdDashboard()">Terapkan Filter</button>
-          <button class="btn btn-secondary" onclick="document.getElementById('filter-sakit-date').value=''; renderSakitItdDashboard();">Semua Tanggal</button>
+          <button class="btn btn-secondary" type="button" onclick="clearSakitDateRange()">Semua Tanggal</button>
         </div>
 
         <div id="sakit-itd-kpi" class="sakit-kpi-strip"></div>
@@ -440,16 +447,17 @@
 
         <!-- KOTAK MUTASI KARYAWAN LINTAS MILL -->
         <div class="panel-box" data-permission-panel="master.mutasi_request" style="margin-bottom:18px; border-left: 4px solid #2563eb;">
-          <h3 style="margin-bottom:6px;">🔄 Mutasi Karyawan (Pindah Mill / Department — NIK Asli Tetap)</h3>
-          <p class="text-muted" style="font-size:0.82rem;margin-bottom:12px;">Jika Kerani Personalia memutasi karyawan dari luar wilayah Mill-nya, pengajuan akan masuk ke antrean Approval <strong>Payroll / Admin</strong> terlebih dahulu.</p>
+          <h3 style="margin-bottom:6px;">🔄 Mutasi Karyawan (NIK Asli Tetap)</h3>
+          <p class="text-muted" style="font-size:0.82rem;margin-bottom:12px;">Pencarian karyawan tersedia dari seluruh Mill khusus untuk pengajuan mutasi. Hasil hanya menampilkan Nama, NIK, dan Jabatan saat ini. Wilayah tujuan otomatis mengikuti wilayah akun pengaju. Pengajuan lintas Mill memerlukan Approval <strong>Payroll / Admin</strong>.</p>
           <form id="form-mutasi-karyawan">
             <div class="form-row">
               <div class="form-group">
-                <label>1. Cari Nama Karyawan (Semua Mill) *</label>
-                <input type="text" id="mutasi-search-nama" placeholder="Ketik nama, misal: Dewa atau Dewi..." autocomplete="off" />
+                <label for="mutasi-search-nama">1. Cari Nama Karyawan (Semua Mill) *</label>
+                <input type="text" id="mutasi-search-nama" placeholder="Ketik nama karyawan..." autocomplete="off" />
+                <small id="mutasi-search-status" class="text-muted" aria-live="polite">Masukkan minimal 2 karakter untuk mencari.</small>
               </div>
               <div class="form-group">
-                <label>2. Pilih NIK Karyawan (Jika Nama Ganda) *</label>
+                <label for="mutasi-select-nik">2. Pilih 1 Karyawan (Nama • NIK • Jabatan) *</label>
                 <select id="mutasi-select-nik" required>
                   <option value="">-- Ketik nama karyawan dahulu --</option>
                 </select>
@@ -458,12 +466,14 @@
 
             <div class="form-row">
               <div class="form-group">
-                <label>3. Mill Tujuan Baru *</label>
-                <select id="mutasi-mill-tujuan" required></select>
+                <label for="mutasi-mill-tujuan">3. Wilayah Tujuan Baru (Otomatis) *</label>
+                <input type="text" id="mutasi-mill-tujuan" readonly required aria-readonly="true" />
+                <small class="text-muted">Mengikuti wilayah pada akun yang mengajukan mutasi.</small>
               </div>
               <div class="form-group">
-                <label>4. Code Departemen Tujuan *</label>
+                <label for="mutasi-code-tujuan">4. Code Department Tujuan *</label>
                 <select id="mutasi-code-tujuan" onchange="syncMutasiDeptFromCode()" required>
+                  <option value="">-- Pilih Code Department --</option>
                   <option value="PR001">PR001 (PROSES 1)</option>
                   <option value="PR002">PR002 (PROSES 2)</option>
                   <option value="KC001">KC001 (KCP)</option>
@@ -474,22 +484,22 @@
                   <option value="KT001">KT001 (KANTOR)</option>
                 </select>
               </div>
-            <div class="form-group">
-              <label>5. Department Tujuan *</label>
-              <select id="mutasi-dept-tujuan" required>
-                <option value="">-- Memuat daftar department dari Data_Master... --</option>
-              </select>
             </div>
-            <div class="form-group">
-              <label>6. Position / Jabatan Baru *</label>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="mutasi-dept-tujuan">5. Department Tujuan *</label>
+                <input type="text" id="mutasi-dept-tujuan" readonly required aria-readonly="true" placeholder="Otomatis mengikuti Code Department" />
+              </div>
+              <div class="form-group">
+                <label for="mutasi-pos-tujuan">6. Jabatan Baru *</label>
                 <select id="mutasi-pos-tujuan" required>
-                  <option value="">-- Memuat daftar jabatan dari Data_Master... --</option>
+                  <option value="">-- Pilih Jabatan Baru --</option>
                 </select>
               </div>
             </div>
 
-            <button type="submit" class="btn btn-primary" style="margin-top:8px;">
-              🔄 Proses Mutasi &amp; Update ke Sheets
+            <button type="submit" class="btn btn-primary" id="btn-submit-mutasi" style="margin-top:8px;">
+              🔄 Ajukan Mutasi Karyawan
             </button>
           </form>
         </div>
@@ -542,13 +552,13 @@
         <section id="period-closing-panel" class="panel-box period-closing-panel hidden" style="grid-column:1/-1;border-left:4px solid #0f766e;">
           <div class="closing-heading">
             <div>
-              <h3>📦 SPPL Period Management &amp; Approval Monitoring</h3>
-              <p>Payroll memantau Mill dan Department. Kerani Personalia mengunduh Excel untuk satu wilayahnya. Admin mengelola perpindahan periode global.</p>
+              <h3>📦 Calculate to Payroll</h3>
+              <p>Payroll memantau sejauh mana Personalia menyelesaikan Update Final pada setiap Wilayah, Department, dan tanggal. Menu ini hanya untuk refresh dan melihat status update; tidak menjalankan perhitungan gaji maupun mengubah approval.</p>
             </div>
             <span class="closing-role-pill">PAYROLL · PERSONALIA · ADMIN</span>
           </div>
           <div class="closing-warning-note">
-            <strong>Aturan periode:</strong> Rencana wajib <b>Approved MM</b> dan setiap Realisasi wajib <b>Approved Final</b>. Excel Closing hanya diunduh Kerani Personalia untuk seluruh Department dalam satu Mill. Admin hanya dapat pindah periode setelah semua Mill selesai dan ekspor Personalia terkonfirmasi. Data lama tidak dihapus.
+            <strong>Informasi monitoring:</strong> Rencana dinyatakan Final setelah <b>Approved MM</b> dan Realisasi dinyatakan Final setelah <b>Approved Final</b>. Payroll cukup menekan <b>Refresh Data</b> untuk membaca status terbaru dari Firebase. Menu ini tidak menjalankan perhitungan gaji maupun mengubah data transaksi. Admin dapat pindah periode setelah seluruh Mill memenuhi status final. Data lama tidak dihapus.
           </div>
           <div class="closing-period-toolbar">
             <div class="closing-period-current">
@@ -556,22 +566,24 @@
               <strong id="closing-period-label">Memuat periode...</strong>
               <span>Periode monitoring dan arsip ini berlaku sama untuk seluruh akun SPPL.</span>
             </div>
-            <button type="button" class="btn btn-secondary" id="btn-closing-refresh" onclick="renderPeriodClosingPanel()">🔄 Segarkan Monitoring</button>
-            <button type="button" class="btn btn-primary hidden" id="btn-personalia-closing-export" onclick="exportPersonaliaClosingExcel()" disabled>📊 Download Excel Wilayah</button>
+            <div class="closing-period-refresh">
+              <button type="button" class="btn btn-secondary" id="btn-closing-refresh" onclick="refreshPeriodClosingData()">🔄 Refresh Data</button>
+              <small id="closing-refresh-status" aria-live="polite">Data belum diperbarui.</small>
+            </div>
             <button type="button" class="btn btn-warning hidden" id="btn-global-period-switch" onclick="switchGlobalClosingPeriod()" disabled>⏭️ Pindah Periode Berikutnya</button>
           </div>
           <div id="closing-own-summary" class="closing-summary-card" aria-live="polite">Monitoring periode sedang disiapkan...</div>
 
           <div id="closing-payroll-monitoring" class="closing-role-area hidden">
             <div class="closing-section-heading">
-              <div><h4>📍 Monitoring Wilayah Payroll</h4><p>Tekan kartu Mill untuk melihat status setiap Department, lalu pilih Department untuk melihat progres tanggal.</p></div>
+              <div><h4>📍 Monitoring Update Personalia per Wilayah</h4><p>Pilih Wilayah, lalu Department untuk melihat tanggal Rencana dan Realisasi yang sudah Final.</p></div>
             </div>
             <div id="closing-payroll-mill-grid" class="closing-mill-grid"></div>
           </div>
 
           <div id="closing-personalia-monitoring" class="closing-role-area hidden">
             <div class="closing-section-heading">
-              <div><h4>📁 Ekspor Approval Wilayah Personalia</h4><p>Akun Personalia hanya dapat memproses satu Mill, tetapi mencakup seluruh Department dalam Mill tersebut.</p></div>
+              <div><h4>📍 Monitoring Update Wilayah Personalia</h4><p>Personalia dapat memeriksa status final seluruh Department dalam wilayah yang menjadi tanggung jawabnya.</p></div>
             </div>
             <div id="closing-personalia-summary" class="closing-summary-card">Memeriksa kelengkapan wilayah...</div>
             <div id="closing-personalia-dept-grid" class="closing-personalia-dept-grid"></div>
@@ -579,11 +591,11 @@
 
           <div id="closing-admin-monitoring" class="closing-role-area hidden">
             <div class="closing-section-heading">
-              <div><h4>🌐 Monitoring Global Seluruh Mill</h4><p>Admin memantau kelengkapan transaksi dan status ekspor Personalia untuk seluruh wilayah.</p></div>
+              <div><h4>🌐 Monitoring Update Final Seluruh Mill</h4><p>Admin memantau penyelesaian Rencana Final dan Realisasi Final pada seluruh wilayah.</p></div>
             </div>
             <div id="closing-admin-stats" class="closing-admin-stats"></div>
             <div id="closing-admin-mill-grid" class="closing-mill-grid closing-mill-grid-admin"></div>
-            <div class="closing-admin-note">Pindah periode tidak menghapus Rencana, Realisasi, maupun Approved SPPL. Sistem hanya memperbarui periode aktif global dan mencatat riwayat perpindahan.</div>
+            <div class="closing-admin-note">Pindah periode hanya dapat dilakukan setelah transaksi pada seluruh Mill dalam periode aktif memenuhi status Final. Proses ini tidak menghapus Rencana, Realisasi, maupun Approved SPPL; sistem hanya memperbarui periode aktif global dan mencatat riwayat perpindahan.</div>
           </div>
 
           <div id="closing-mill-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="closing-mill-modal-title">
@@ -595,7 +607,7 @@
                 </div>
                 <button type="button" class="btn-close" aria-label="Tutup" onclick="closeClosingMillModal()">&times;</button>
               </div>
-              <div id="closing-mill-modal-body"></div>
+              <div id="closing-mill-modal-body" class="closing-modal-body" tabindex="0"></div>
               <div class="modal-footer"><button type="button" class="btn btn-secondary" onclick="closeClosingMillModal()">Tutup</button></div>
             </div>
           </div>
@@ -648,6 +660,13 @@
             <p class="text-muted">Gunakan tombol di bawah untuk mengosongkan seluruh pengajuan Rencana, Realisasi, Approved SPPL, Dokumen Sakit/ITD, dan Mutasi hasil uji coba.</p>
             <div style="display:flex;flex-direction:column;gap:10px;margin-top:12px;">
               <button type="button" class="btn btn-danger" onclick="adminPurgeAllTrialData()">🗑️ Kosongkan Semua Data Transaksi Trial</button>
+            </div>
+            <hr style="margin:18px 0;border:0;border-top:1px solid #e2e8f0;" />
+            <h3 style="color:#92400e;">3. Pindah Periode Paksa (Seluruh User)</h3>
+            <p class="text-muted">Gunakan apabila periode aktif masih tertahan pada bulan sebelumnya. Perintah ini memindahkan periode global ke bulan kalender berikutnya <strong>tanpa menunggu seluruh Mill/Department mencapai status Final</strong>. Semua akun SPPL MILL mengikuti periode baru melalui Firebase realtime. Seluruh data transaksi lama tetap tersimpan dan tidak dihapus.</p>
+            <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
+              <button type="button" id="btn-force-global-period-switch" class="btn btn-warning" onclick="adminForceSwitchGlobalPeriod()">⏭️ Pindah Periode Paksa ke Bulan Berikutnya</button>
+              <small style="color:#92400e;">Khusus Admin/Super Admin. Sistem akan meminta konfirmasi dua tahap dan mencatat riwayat perpindahan.</small>
             </div>
           </div>
 <!-- PANEL BARU: BUAT AKUN USER & HAK AKSES WILAYAH (ADMIN & PAYROLL) -->
@@ -732,7 +751,7 @@
             <div class="access-panel-heading">
               <div>
                 <h3 style="margin:0;">🛡️ Manajemen Hak Akses Pengguna</h3>
-                <p class="text-muted" style="margin-top:5px;">Atur Dashboard dan setiap fungsi untuk masing-masing User ID. Pilih Terapkan Rekomendasi Role, sesuaikan checkbox, lalu Simpan. Izin baru aktif setelah disimpan.</p>
+                <p class="text-muted" style="margin-top:5px;">Pilih sebanyak User ID yang diperlukan dengan Role yang sama. Atur checkbox satu kali, lalu Simpan agar hak akses yang sama diterapkan ke seluruh akun terpilih. Izin baru aktif setelah disimpan.</p>
               </div>
               <span class="access-superadmin-pill">SUPER ADMIN</span>
             </div>
@@ -740,19 +759,32 @@
               <strong>Mode tahap pengembangan:</strong> izin di bawah ini mengatur tampilan dan pemeriksaan fungsi di aplikasi. Penguncian database Firebase dan autentikasi server akan diaktifkan pada tahap keamanan final.
             </div>
             <div class="access-user-toolbar">
-              <div class="form-group">
-                <label for="access-user-select">Pilih User ID</label>
-                <select id="access-user-select" class="form-control"><option value="">Memuat akun...</option></select>
+              <div class="form-group access-user-picker">
+                <label for="access-user-search">Cari dan Pilih Banyak User ID</label>
+                <input type="search" id="access-user-search" class="form-control" placeholder="Ketik User ID, nama, Role, Mill (contoh: PSN)..." autocomplete="off" />
+                <small id="access-user-result-meta" class="access-user-result-meta">Memuat daftar akun...</small>
+                <div id="access-user-results" class="access-user-results" role="group" aria-label="Hasil pencarian User ID">
+                  <div class="access-user-empty">Memuat daftar akun...</div>
+                </div>
+                <div class="access-selected-wrap">
+                  <div class="access-selected-heading"><strong>Akun yang dipilih</strong><span id="access-selected-count">0 akun dipilih</span></div>
+                  <div id="access-selected-users" class="access-selected-users">
+                    <span class="access-selected-empty">Belum ada akun dipilih.</span>
+                  </div>
+                </div>
               </div>
-              <div class="access-selected-summary" id="access-user-summary">Pilih akun untuk mengatur akses.</div>
+              <div class="access-selected-summary" id="access-user-summary">Pilih satu atau beberapa akun untuk mengatur akses.</div>
             </div>
+            <div id="access-selection-notice" class="access-selection-notice hidden" role="status"></div>
             <div class="access-action-toolbar">
-              <button type="button" id="btn-access-apply-role" class="btn btn-secondary">✨ Terapkan Rekomendasi Role</button>
-              <button type="button" id="btn-access-clear" class="btn btn-danger">Reset Izin User Ini</button>
-              <button type="button" id="btn-access-save" class="btn btn-primary">💾 Simpan Hak Akses</button>
+              <button type="button" id="btn-access-apply-role" class="btn btn-secondary" disabled>✨ Terapkan Rekomendasi Mayoritas Role</button>
+              <button type="button" id="btn-access-clear" class="btn btn-danger" disabled>Reset Izin User Terpilih</button>
+              <button type="button" id="btn-access-save" class="btn btn-primary" disabled>💾 Simpan Hak Akses Terpilih</button>
             </div>
+            <div id="access-recommendation-info" class="access-recommendation-info hidden" role="status"></div>
+            <div id="access-save-status" class="access-save-status" role="status" aria-live="polite"></div>
             <div id="access-permission-matrix" class="access-permission-matrix">
-              <div class="access-empty-state">Pilih User ID untuk menampilkan daftar izin.</div>
+              <div class="access-empty-state">Cari User ID, centang akun yang diinginkan, lalu atur hak aksesnya.</div>
             </div>
           </section>
           <div class="panel-box" data-permission-panel="admin.sessions.view" style="grid-column:1/-1;">
