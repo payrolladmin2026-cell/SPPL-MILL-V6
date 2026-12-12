@@ -1,11 +1,16 @@
 /*
- * SPPL MILL V7 - Dynamic Security Watermark
+ * SPPL MILL V7 - Security Watermark (Area Terpilih)
  * ------------------------------------------------------------
- * File terpisah; tidak mengubah app.js dan tidak mengakses Firebase.
- * Identitas dibaca dari sesi aman yang disimpan aplikasi pada localStorage:
- *   sppl_v6_user -> User_ID, Nama_Lengkap, Role, Mill_Code, Department
+ * Watermark hanya ditampilkan pada tiga area berikut:
+ * 1. Kelola Data Karyawan : #view-master-karyawan
+ * 2. Detail Approval      : #modal-detail
+ * 3. Laporan Rekap        : #view-approved
  *
- * Catatan: watermark adalah pencegah/pelacak visual, bukan pemblokir screenshot.
+ * Di luar ketiga area tersebut, watermark dihapus dari layar.
+ * File ini terpisah dan tidak mengubah app.js atau mengakses Firebase.
+ * Identitas dibaca dari localStorage: sppl_v6_user.
+ *
+ * Catatan: Watermark adalah identifikasi visual, bukan pemblokir screenshot.
  */
 (() => {
   "use strict";
@@ -17,10 +22,17 @@
   const TILE_COUNT = 30;
   const REFRESH_INTERVAL_MS = 30_000;
 
+  // Hanya elemen-elemen ini yang boleh memicu watermark.
+  const PROTECTED_AREA_IDS = [
+    "view-master-karyawan", // Data Karyawan
+    "modal-detail",         // Detail Approval SPPL
+    "view-approved"         // Laporan Rekap Approved SPPL
+  ];
+
   let watermarkElement = null;
-  let refreshTimer = null;
   let lastSignature = "";
-  let appShellObserver = null;
+  let refreshTimer = null;
+  const visibilityObservers = [];
 
   function readSessionUser() {
     try {
@@ -43,13 +55,22 @@
     }
   }
 
-  function isAppReady() {
+  function isVisible(element) {
+    if (!element || !element.isConnected) return false;
+    if (element.hidden || element.classList.contains("hidden")) return false;
+
+    const computed = window.getComputedStyle(element);
+    if (computed.display === "none" || computed.visibility === "hidden") return false;
+
+    // Memastikan elemen tidak berada di dalam parent yang sedang disembunyikan.
+    return element.getClientRects().length > 0;
+  }
+
+  function isProtectedAreaOpen() {
     const appShell = document.getElementById(APP_SHELL_ID);
-    return Boolean(
-      appShell &&
-      !appShell.classList.contains("hidden") &&
-      window.getComputedStyle(appShell).display !== "none"
-    );
+    if (!isVisible(appShell)) return false;
+
+    return PROTECTED_AREA_IDS.some((id) => isVisible(document.getElementById(id)));
   }
 
   function getLocalDateTime() {
@@ -70,13 +91,7 @@
   }
 
   function buildUserSignature(user) {
-    return [
-      user.userId,
-      user.name,
-      user.role,
-      user.mill,
-      user.department
-    ].join("|");
+    return [user.userId, user.name, user.role, user.mill, user.department].join("|");
   }
 
   function injectStyles() {
@@ -186,18 +201,17 @@
   }
 
   function removeWatermark() {
-    if (watermarkElement) {
-      watermarkElement.remove();
-      watermarkElement = null;
-    }
+    const existing = document.getElementById(WATERMARK_ID);
+    if (existing) existing.remove();
+    watermarkElement = null;
     lastSignature = "";
   }
 
   function syncWatermark(forceRebuild = false) {
     const user = readSessionUser();
 
-    // Watermark hanya tampil setelah dashboard aktif dan sesi pengguna tersedia.
-    if (!isAppReady() || !user || !user.userId) {
+    // Watermark hanya aktif pada Data Karyawan, Detail Approval, atau Laporan Rekap.
+    if (!user || !user.userId || !isProtectedAreaOpen()) {
       removeWatermark();
       return;
     }
@@ -224,12 +238,23 @@
       return;
     }
 
-    // Perbarui timestamp tanpa mengubah elemen-elemen aplikasi.
+    // Perbarui tanggal dan jam ketika watermark sedang aktif.
     const dateTime = getLocalDateTime();
     watermarkElement.querySelectorAll(".sppl-wm-stamp").forEach((stamp) => {
       const time = stamp.lastElementChild;
       if (time) time.textContent = dateTime;
     });
+  }
+
+  function observeVisibility(element) {
+    if (!element) return;
+
+    const observer = new MutationObserver(() => syncWatermark());
+    observer.observe(element, {
+      attributes: true,
+      attributeFilter: ["class", "style", "hidden"]
+    });
+    visibilityObservers.push(observer);
   }
 
   function start() {
@@ -239,22 +264,19 @@
       return;
     }
 
+    // Pantau status login dan hanya tiga area yang dipilih.
+    observeVisibility(appShell);
+    PROTECTED_AREA_IDS.forEach((id) => observeVisibility(document.getElementById(id)));
+
     syncWatermark(true);
 
-    appShellObserver = new MutationObserver(() => syncWatermark());
-    appShellObserver.observe(appShell, {
-      attributes: true,
-      attributeFilter: ["class", "style"]
-    });
-
-    // Menangani perubahan sesi dari tab lain atau penghapusan sesi.
+    // Sinkronisasi bila sesi berubah di tab browser lain atau pengguna logout.
     window.addEventListener("storage", (event) => {
-      if (event.key === USER_STORAGE_KEY || event.key === null) {
-        syncWatermark(true);
-      }
+      if (event.key === USER_STORAGE_KEY || event.key === null) syncWatermark(true);
     });
 
     window.addEventListener("pageshow", () => syncWatermark(true));
+    window.addEventListener("resize", () => syncWatermark());
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) syncWatermark();
     });
@@ -268,9 +290,10 @@
     start();
   }
 
-  // Untuk debugging manual oleh pengembang melalui DevTools.
+  // Alat bantu untuk pengujian pengembang dari DevTools.
   window.SPPLSecurityWatermark = Object.freeze({
     refresh: () => syncWatermark(true),
-    remove: removeWatermark
+    remove: removeWatermark,
+    protectedAreas: Object.freeze([...PROTECTED_AREA_IDS])
   });
 })();
