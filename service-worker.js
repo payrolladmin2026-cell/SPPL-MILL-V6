@@ -1,11 +1,12 @@
 // === EDIT MARKER: Ubah v3 ke v4, v5, dst. setiap kali update kode ===
-const CACHE_NAME = 'sppl-mill-v7-cache-v29-additional-kcp-bulk';
+const CACHE_NAME = 'sppl-mill-v7-cache-v30-security-watermark';
 
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './style.css',
   './app.js',
+  './security-watermark.js',
   './firebase-config.js',
   './manifest.json'
 ];
