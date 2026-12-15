@@ -1102,8 +1102,16 @@ input:read-only { background: #f8fafc; color: var(--muted); }
     margin-bottom: 5px;
   }
 
-  #modal-detail .data-table td.approval-detail-cell::before,
   #modal-realisasi .data-table td:nth-child(7)::before {
+    content: "ADDITIONAL LEMBUR";
+    font-size: 10px;
+    font-weight: 700;
+    color: #64748b;
+    margin-bottom: 4px;
+  }
+
+  #modal-detail .data-table td.approval-detail-cell::before,
+  #modal-realisasi .data-table td:nth-child(8)::before {
     content: "DETAIL PEKERJAAN";
     font-size: 10px;
     font-weight: 700;
@@ -1206,15 +1214,19 @@ input:read-only { background: #f8fafc; color: var(--muted); }
     border-radius: 6px;
     align-items: center !important;
   }
-  #modal-realisasi .data-table td:nth-child(7) {
+  #modal-realisasi .data-table td:nth-child(7),
+  #modal-realisasi .data-table td:nth-child(8) {
     grid-column: 1 / 4 !important;
     width: 100% !important;
     max-width: 100% !important;
+    border-top: 1px dashed #e2e8f0 !important;
+    padding-top: 8px !important;
   }
 
   #modal-detail .data-table input[type="text"],
   #modal-rencana .data-table input[type="text"],
   #modal-realisasi .data-table input[type="text"],
+  #modal-detail .data-table select,
   #modal-rencana .data-table select,
   #modal-realisasi .data-table select {
     width: 100% !important;
