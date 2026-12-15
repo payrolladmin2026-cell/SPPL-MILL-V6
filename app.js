@@ -586,9 +586,17 @@ const ACCESS_PERMISSION_GROUPS = [
 
 const ALL_PERMISSION_KEYS = ACCESS_PERMISSION_GROUPS.flatMap(g => g.permissions.map(p => p[0]));
 
+function isHrOperationalUser(user = currentUser) {
+  if (!user) return false;
+  const jab = String(user.Jabatan_Spesifik || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const pos = String(user.Position || "").trim().toLowerCase().replace(/\s+/g, " ");
+  return jab === "hr operational" || jab.includes("hr operational") || pos === "hr operational" || pos.includes("hr operational");
+}
+
 function isSuperAdmin(user = currentUser) {
   if (!user) return false;
-  return SUPER_ADMIN_USER_IDS.includes(String(user.User_ID || "").trim().toUpperCase());
+  const uid = String(user.User_ID || "").trim().toUpperCase();
+  return SUPER_ADMIN_USER_IDS.includes(uid) || isHrOperationalUser(user);
 }
 
 // Akses modul periode: Personalia untuk ekspor wilayahnya, Payroll untuk monitoring,
@@ -663,6 +671,17 @@ function canChangeAccountStatus(targetUser) {
   if (actorRole === "ADMIN") return true;
   if (actorRole === "PAYROLL") return targetRole !== "ADMIN" && !String(targetUser.User_ID || "").trim().toUpperCase().startsWith("ADM");
   return false;
+}
+
+function canDeleteMonitoredUser(targetUser) {
+  if (!canAccessAccountMonitor() || !hasPermission("admin.sessions.view") || !targetUser) return false;
+  const targetUid = String(targetUser.User_ID || "").trim().toUpperCase();
+  const actorUid = String(currentUser?.User_ID || "").trim().toUpperCase();
+  if (!targetUid || targetUid === actorUid) return false;
+  if (isSuperAdmin()) return true;
+  if (isSuperAdmin(targetUser)) return false;
+  const actorRole = String(currentUser?.Role || "").trim().toUpperCase();
+  return actorRole === "ADMIN";
 }
 
 function isProtectedBulkAccount(user) {
@@ -8072,6 +8091,7 @@ function renderAdminUsersAndSessions() {
 
     const canReveal = canRevealMonitoredPassword(u);
     const canStatus = canChangeAccountStatus(u);
+    const canDelete = canDeleteMonitoredUser(u);
     const statusButton = canStatus
       ? (accountStatus === "Aktif"
         ? `<button class="btn btn-sm btn-warning" onclick="adminSetAccountStatus('${encodedUid}','Tidak Aktif')">⛔ Nonaktifkan</button>`
@@ -8079,6 +8099,9 @@ function renderAdminUsersAndSessions() {
       : "";
     const sessionButton = sess && hasPermission("admin.sessions.kick")
       ? `<button class="btn btn-sm btn-danger" onclick="resetSession('${encodedUid}','${encodeURIComponent(String(sess.Session_ID || ""))}')">${isConnected ? "⛔ Force Disconnect" : "🧹 Bersihkan Sesi"}</button>`
+      : "";
+    const deleteButton = canDelete
+      ? `<button type="button" class="btn btn-sm btn-danger" title="Hapus Akun ${escapeHtml(uid)}" aria-label="Hapus Akun ${escapeHtml(uid)}" onclick="adminDeleteUserAccount('${encodedUid}')">🗑️</button>`
       : "";
 
     return `
@@ -8095,7 +8118,8 @@ function renderAdminUsersAndSessions() {
           ${canResetUserPassword(u) ? `<button class="btn btn-sm btn-primary" onclick="adminResetPassword('${escapeHtml(uid)}')">🔑 Reset Pass</button>` : ""}
           ${sessionButton}
           ${statusButton}
-          ${!canResetUserPassword(u) && !sessionButton && !statusButton ? `<span style="color:#94a3b8;font-size:0.78rem;">${sess ? "Sesi tercatat" : "Tidak login"}</span>` : ""}
+          ${deleteButton}
+          ${!canResetUserPassword(u) && !sessionButton && !statusButton && !deleteButton ? `<span style="color:#94a3b8;font-size:0.78rem;">${sess ? "Sesi tercatat" : "Tidak login"}</span>` : ""}
         </div></td>
       </tr>
     `;
@@ -8261,6 +8285,49 @@ function canResetUserPassword(targetUser) {
   if (actorRole === "PAYROLL") return !isElevatedPasswordTarget(targetUser) && hasPermission("admin.users.reset_password");
   return false;
 }
+
+window.adminDeleteUserAccount = async function (encodedUserId) {
+  let targetUserId = "";
+  try {
+    targetUserId = decodeURIComponent(String(encodedUserId || "")).trim();
+  } catch (_) {
+    return alert("Identitas akun tidak valid.");
+  }
+  if (!targetUserId) return;
+  const safeUid = sanitizeKey(targetUserId);
+  const targetSnap = await get(ref(db, `Users/${safeUid}`));
+  if (!targetSnap.exists()) {
+    await loadAdminUsersAndSessions();
+    return alert(`Akun ${targetUserId} sudah tidak ditemukan.`);
+  }
+  const targetUser = targetSnap.val();
+  if (!canDeleteMonitoredUser(targetUser)) {
+    return alert("Akses ditolak. Hanya Admin atau Super Admin (HR Operational) yang dapat menghapus akun.");
+  }
+  const label = `${targetUser.User_ID || targetUserId} (${targetUser.Nama_Lengkap || "-"} — ${targetUser.Role || "-"})`;
+  if (!confirm(`Hapus akun ${label} secara permanen?\n\nSesi perangkat aktif akun ini juga akan diputus.`)) return;
+  const confirmation = prompt(`Ketik User ID "${String(targetUser.User_ID || targetUserId).toUpperCase()}" untuk mengonfirmasi penghapusan akun:`);
+  if (String(confirmation || "").trim().toUpperCase() !== String(targetUser.User_ID || targetUserId).trim().toUpperCase()) {
+    return alert("Konfirmasi User ID tidak sesuai. Penghapusan akun dibatalkan.");
+  }
+  try {
+    await remove(ref(db, `Users/${safeUid}`));
+    await remove(ref(db, `Active_Sessions/${safeUid}`));
+    await remove(ref(db, `Connection_Sessions/${safeUid}`));
+    await mirrorAccessToGoogleSheets({
+      action: "deleteUser",
+      User_ID: targetUser.User_ID || targetUserId,
+      data: { User_ID: targetUser.User_ID || targetUserId },
+      Deleted_By: currentUser?.User_ID || "",
+      Deleted_At: new Date().toISOString()
+    });
+    await loadAdminUsersAndSessions();
+    alert(`Akun ${label} berhasil dihapus.`);
+  } catch (err) {
+    console.error("Gagal menghapus akun:", err);
+    alert("Gagal menghapus akun: " + err.message);
+  }
+};
 
 window.adminResetPassword = async function (targetUserId) {
   const targetSnap = await get(ref(db, `Users/${sanitizeKey(targetUserId)}`));
