@@ -1,12 +1,11 @@
 /*
  * SPPL MILL V7 - Security Watermark (Area Terpilih)
  * ------------------------------------------------------------
- * Watermark hanya ditampilkan pada tiga area berikut:
+ * Watermark hanya ditampilkan pada dua area berikut:
  * 1. Kelola Data Karyawan : #view-master-karyawan
- * 2. Detail Approval      : #modal-detail
- * 3. Laporan Rekap        : #view-approved
+ * 2. Laporan Rekap        : #view-approved
  *
- * Di luar ketiga area tersebut, watermark dihapus dari layar.
+ * Di luar kedua area tersebut, watermark dihapus dari layar.
  * File ini terpisah dan tidak mengubah app.js atau mengakses Firebase.
  * Identitas dibaca dari localStorage: sppl_v6_user.
  *
@@ -25,8 +24,7 @@
   // Hanya elemen-elemen ini yang boleh memicu watermark.
   const PROTECTED_AREA_IDS = [
     "view-master-karyawan", // Data Karyawan
-    "modal-detail",         // Detail Approval SPPL
-    "view-approved"         // Laporan Rekap Approved SPPL
+    "view-approved"         // Dashboard / Laporan Rekap Approved SPPL
   ];
 
   let watermarkElement = null;
@@ -210,7 +208,7 @@
   function syncWatermark(forceRebuild = false) {
     const user = readSessionUser();
 
-    // Watermark hanya aktif pada Data Karyawan, Detail Approval, atau Laporan Rekap.
+    // Watermark hanya aktif pada Data Karyawan atau Laporan Rekap Approved SPPL.
     if (!user || !user.userId || !isProtectedAreaOpen()) {
       removeWatermark();
       return;
@@ -264,7 +262,7 @@
       return;
     }
 
-    // Pantau status login dan hanya tiga area yang dipilih.
+    // Pantau status login dan hanya dua area yang dipilih.
     observeVisibility(appShell);
     PROTECTED_AREA_IDS.forEach((id) => observeVisibility(document.getElementById(id)));
 
