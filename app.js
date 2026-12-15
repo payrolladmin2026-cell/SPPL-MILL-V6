@@ -8,11 +8,80 @@ import {
 // =========================================================================
 const GOOGLE_SHEETS_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbw288M-HUuvSMLFe0D2OK_kK3peOLQ-xwhMj2i2LwiN3nk5BsdcAi72PJeMsRpEWigJ/exec";
 
-const ALL_20_MILLS = [
+const DEFAULT_MILLS = [
   "K05", "K06", "K07", "K09", "K10", "K11", "K12", "K13", "K14", "K15",
   "K18", "K19", "K21", "K23", "K24", "K25", "K26", "K27", "K28", "K29",
   "K33", "K34", "KXX", "KXY"
 ];
+
+let ALL_20_MILLS = [...DEFAULT_MILLS];
+
+function syncDynamicMillSelects() {
+  if (typeof document === "undefined") return;
+  document.querySelectorAll("select").forEach((sel) => {
+    const opts = Array.from(sel.options).map((o) => String(o.value || "").trim().toUpperCase());
+    const isMillSelect = opts.includes("K05") || opts.includes("K10") || /mill/i.test(sel.id || sel.name || "");
+    if (!isMillSelect) return;
+
+    const currentVal = sel.value;
+    const prefixOpts = Array.from(sel.options).filter((o) => {
+      const v = String(o.value || "").trim().toUpperCase();
+      return v === "" || v === "ALL" || v === "SEMUA";
+    });
+
+    sel.innerHTML = "";
+    prefixOpts.forEach((o) => sel.appendChild(o));
+    ALL_20_MILLS.forEach((m) => {
+      const opt = document.createElement("option");
+      opt.value = m;
+      opt.textContent = m;
+      sel.appendChild(opt);
+    });
+    if (currentVal) sel.value = currentVal;
+  });
+
+  if (typeof window.renderAllMillDropdowns === "function") {
+    window.renderAllMillDropdowns();
+  }
+}
+
+onValue(ref(db, "Master_Mills"), (snapshot) => {
+  const dynamicMills = [];
+  if (snapshot.exists()) {
+    snapshot.forEach((child) => {
+      const val = child.val();
+      const code = String(val?.code || child.key || "").trim().toUpperCase();
+      if (code && val?.active !== false) {
+        dynamicMills.push(code);
+      }
+    });
+  }
+  ALL_20_MILLS = Array.from(new Set([...DEFAULT_MILLS, ...dynamicMills])).sort();
+  syncDynamicMillSelects();
+});
+
+window.adminAddNewMill = async function (rawCode, millName = "") {
+  const code = String(rawCode || "").trim().toUpperCase();
+  if (!code) {
+    alert("Kode wilayah / mill wajib diisi (contoh: K35).");
+    return false;
+  }
+  await set(ref(db, `Master_Mills/${code}`), {
+    code,
+    name: String(millName || code).trim(),
+    active: true,
+    createdAt: serverTimestamp()
+  });
+  alert(`Wilayah ${code} berhasil ditambahkan dan otomatis aktif di semua perangkat.`);
+  return true;
+};
+
+window.promptAddNewMill = async function () {
+  const code = prompt("Masukkan Kode Wilayah / Mill baru (contoh: K35):");
+  if (!code) return;
+  const name = prompt(`Nama keterangan untuk ${code.trim().toUpperCase()} (opsional):`, code.trim().toUpperCase());
+  await window.adminAddNewMill(code, name || code);
+};
 
 const ALL_8_DEPARTMENTS = [
   "PROSES 1", "PROSES 2", "KCP", "SORTASI", "LABORATORIUM", "BENGKEL", "KANTOR", "KEAMANAN"
