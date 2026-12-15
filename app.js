@@ -3991,7 +3991,7 @@ function renderRealisasiModalRows() {
     return `
       <tr>
       <td><strong>${r.EmployeeNo}</strong></td>
-      <td>${r.Nama_Karyawan} <small style="color:#64748b;">(${r.Code || "-"})</small>${spBadgeRea}</td>
+      <td>${r.Nama_Karyawan} <small style="color:#64748b;font-weight:500;">${escapeHtml(String(r.Position || (typeof masterEmployees !== "undefined" ? masterEmployees.find(m => String(m.EmployeeNo || "").trim() === String(r.EmployeeNo || "").trim())?.Position : "") || r.Code || "-").trim())}</small>${spBadgeRea}</td>
       <td style="min-width:190px;max-width:220px;vertical-align:top;">
         <select style="display:block;width:100%;max-width:210px;padding:5px 6px;font-size:0.82rem;" onchange="onRealisasiStatusChange(${idx}, this.value)">
           ${statusOptionsHtml}
@@ -4393,7 +4393,42 @@ window.openDetailModal = async function (type, docId) {
 
       const additionalStart = String(d.Addtitional_Mulai || "00:00");
       const additionalEnd = String(d.Addtitional_Selesai || "00:00");
-      const isLemburRow = String(d.Status_Kerja || "LEMBUR").toUpperCase() === "LEMBUR";
+      const rowStatusKerja = String(d.Status_Kerja || (isPlan ? "HK" : "LEMBUR")).toUpperCase();
+      const isLemburRow = rowStatusKerja === "LEMBUR";
+      const spInfoRow = typeof getEmployeeSpAndLockStatus === "function"
+        ? getEmployeeSpAndLockStatus(d.EmployeeNo, item.Tanggal_Lembur)
+        : { isOvertimeLocked: false };
+
+      let statusCellHtml = `<span class="role-pill">${escapeHtml(rowStatusKerja)}${rowStatusKerja === "CT" && d.Sub_Cuti ? ` (${escapeHtml(d.Sub_Cuti)})` : ""}</span>`;
+      if (isEditable) {
+        const optsHtml = (typeof STATUS_KERJA_OPTIONS !== "undefined" ? STATUS_KERJA_OPTIONS : [
+          { code: "LEMBUR", label: "LEMBUR (Ada Lembur)" },
+          { code: "HK", label: "HK (Hari Kerja / Tidak Lembur)" },
+          { code: "CT", label: "CT (Cuti)" },
+          { code: "S", label: "S (Sakit)" },
+          { code: "ITD", label: "ITD (Izin Tidak Dibayar)" },
+          { code: "P1", label: "P1 (Libur / Off)" },
+          { code: "M", label: "M (Mangkir)" }
+        ]).map(opt => {
+          const lockDis = (opt.code === "LEMBUR" && spInfoRow.isOvertimeLocked) ? "disabled" : "";
+          const lockTxt = (opt.code === "LEMBUR" && spInfoRow.isOvertimeLocked) ? " 🔒" : "";
+          return `<option value="${opt.code}" ${rowStatusKerja === opt.code ? "selected" : ""} ${lockDis}>${opt.label}${lockTxt}</option>`;
+        }).join("");
+
+        const subCutiSelectHtml = (rowStatusKerja === "CT" && typeof CUTI_SUB_OPTIONS !== "undefined")
+          ? `<select style="display:block;width:100%;margin-top:5px;padding:4px 6px;font-size:0.78rem;" onchange="updateDetailEditSubCuti(${i}, this.value)">
+               ${CUTI_SUB_OPTIONS.map(c => `<option value="${c}" ${normalizeSubCutiOption(d.Sub_Cuti || "Cuti Tahunan") === c ? "selected" : ""}>${c}</option>`).join("")}
+             </select>`
+          : "";
+
+        statusCellHtml = `
+          <select style="display:block;width:100%;min-width:155px;padding:5px 6px;font-size:0.8rem;" onchange="updateDetailEditStatus(${i}, this.value)">
+            ${optsHtml}
+          </select>
+          ${subCutiSelectHtml}
+        `;
+      }
+
       const additionalTimeHtml = isEditable && isLemburRow
         ? `<div class="approval-additional-time-fields">
              <label>Mulai
@@ -4409,10 +4444,10 @@ window.openDetailModal = async function (type, docId) {
         <tr style="${rowStatus === "Rejected" ? "background:#fff1f2;" : (rowStatus === "Pending" && isApproverAbovePj ? "background:#fffbeb;" : "")}">
           <td>${i + 1}</td>
           <td><strong>${d.EmployeeNo}</strong></td>
-          <td>${d.Nama_Karyawan} <small style="color:#64748b;">(${d.Code || "-"})</small></td>
-          <td><span class="role-pill">${d.Status_Kerja || "LEMBUR"}</span></td>
-          <td>${isEditable ? `<input type="text" inputmode="numeric" maxlength="5" style="width:76px;text-align:center;" value="${d[startField]}" oninput="handleQuickTimeMask(this)" onblur="updateDetailEditTime(${i}, '${startField}', '${endField}', '${totalField}', this)" />` : d[startField]}</td>
-          <td>${isEditable ? `<input type="text" inputmode="numeric" maxlength="5" style="width:76px;text-align:center;" value="${d[endField]}" oninput="handleQuickTimeMask(this)" onblur="updateDetailEditTime(${i}, '${endField}', '${endField}', '${totalField}', this)" />` : d[endField]}</td>
+          <td>${d.Nama_Karyawan} <small style="color:#64748b;font-weight:500;">${escapeHtml(String(d.Position || (typeof masterEmployees !== "undefined" ? masterEmployees.find(m => String(m.EmployeeNo || "").trim() === String(d.EmployeeNo || "").trim())?.Position : "") || d.Code || "-").trim())}</small></td>
+          <td style="min-width:165px;">${statusCellHtml}</td>
+          <td>${isEditable ? `<input type="text" inputmode="numeric" maxlength="5" ${!isLemburRow ? "disabled style='width:76px;text-align:center;background:#e2e8f0;color:#64748b;'" : "style='width:76px;text-align:center;'"} value="${isLemburRow ? d[startField] : "00:00"}" oninput="handleQuickTimeMask(this)" onblur="updateDetailEditTime(${i}, '${startField}', '${endField}', '${totalField}', this)" />` : d[startField]}</td>
+          <td>${isEditable ? `<input type="text" inputmode="numeric" maxlength="5" ${!isLemburRow ? "disabled style='width:76px;text-align:center;background:#e2e8f0;color:#64748b;'" : "style='width:76px;text-align:center;'"} value="${isLemburRow ? d[endField] : "00:00"}" oninput="handleQuickTimeMask(this)" onblur="updateDetailEditTime(${i}, '${endField}', '${endField}', '${totalField}', this)" />` : d[endField]}</td>
           <td><strong id="det-tot-${i}">${d[totalField]}</strong></td>
           ${isPlan ? "" : `<td class="approval-additional-cell">${additionalTimeHtml}</td>`}
           <td class="approval-detail-cell" style="min-width:240px;">${isEditable ? `<input type="text" class="detail-edit-desc-input" data-idx="${i}" style="min-width:230px;" value="${safeDesc}" oninput="updateDetailEditDesc(${i}, '${descField}', this.value)" />` : (currentDesc || "-")}</td>
@@ -4606,6 +4641,95 @@ window.openDetailModal = async function (type, docId) {
     // Perbarui total tanpa render ulang agar input jam berikutnya tetap bisa difokuskan di HP.
     const totalEl = document.getElementById(`det-tot-${idx}`);
     if (totalEl) totalEl.textContent = row.Total_Jam_Realisasi;
+  };
+
+  window.updateDetailEditStatus = (idx, nextStatus) => {
+    const row = activeDetailEditRows[idx];
+    if (!row || !isEditable) return;
+    const prevStatus = String(row.Status_Kerja || (isPlan ? "HK" : "LEMBUR")).toUpperCase();
+    const nextSt = String(nextStatus || "HK").toUpperCase();
+    const manualField = isPlan ? "Detail_Rencana_Manual" : "Detail_Realisasi_Manual";
+    const ctKhususField = isPlan ? "Detail_Rencana_CT_Khusus" : "Detail_Realisasi_CT_Khusus";
+
+    if (prevStatus === "HK" || prevStatus === "LEMBUR") {
+      row[manualField] = String(row[descField] ?? row[manualField] ?? "");
+    } else if (prevStatus === "CT" && normalizeSubCutiOption(row.Sub_Cuti) === "Cuti Khusus") {
+      row[ctKhususField] = String(row[descField] ?? row[ctKhususField] ?? "");
+    }
+
+    const spInfo = typeof getEmployeeSpAndLockStatus === "function"
+      ? getEmployeeSpAndLockStatus(row.EmployeeNo, item.Tanggal_Lembur)
+      : { isOvertimeLocked: false };
+
+    if (nextSt === "LEMBUR" && spInfo.isOvertimeLocked) {
+      alert(`⛔ AKSES LEMBUR TERKUNCI untuk ${row.Nama_Karyawan} (${spInfo.activeLock.spLabel}, sisa ${spInfo.remainingLockDays} hari).`);
+      row.Status_Kerja = "HK";
+      row[descField] = String(row[manualField] || "");
+      renderDetailEditor();
+      return;
+    }
+
+    row.Status_Kerja = nextSt;
+    if (nextSt === "CT") {
+      row.Sub_Cuti = normalizeSubCutiOption(row.Sub_Cuti || "Cuti Tahunan");
+      row.SP_Level = "";
+      row[descField] = row.Sub_Cuti === "Cuti Khusus"
+        ? (row[ctKhususField] || "")
+        : (isPlan ? getDefaultDescByStatus("CT", row.Sub_Cuti) : `Batal lembur - ${getDefaultDescByStatus("CT", row.Sub_Cuti)}`);
+    } else if (nextSt === "M") {
+      row.Sub_Cuti = "";
+      row.SP_Level = spInfo.nextSpLabelOnRef || row.SP_Level || "";
+      row[descField] = getDefaultDescByStatus("M", "Cuti Tahunan", row.SP_Level);
+    } else if (["S", "ITD", "P1"].includes(nextSt)) {
+      row.Sub_Cuti = "";
+      row.SP_Level = "";
+      row[descField] = getDefaultDescByStatus(nextSt);
+    } else {
+      row.Sub_Cuti = "";
+      row.SP_Level = "";
+      row[descField] = String(row[manualField] || "");
+    }
+
+    if (nextSt !== "LEMBUR") {
+      row[startField] = "00:00";
+      row[endField] = "00:00";
+      row[totalField] = "00:00";
+      if (!isPlan) {
+        row.Addtitional_Mulai = "00:00";
+        row.Addtitional_Selesai = "00:00";
+        row.Batal = true;
+      }
+    } else {
+      if (!isPlan) {
+        row.Batal = false;
+        if ((row[startField] || "00:00") === "00:00" && row.Jam_Mulai_Rencana && row.Jam_Mulai_Rencana !== "00:00") {
+          row[startField] = row.Jam_Mulai_Rencana;
+        }
+        if ((row[endField] || "00:00") === "00:00" && row.Jam_Selesai_Rencana && row.Jam_Selesai_Rencana !== "00:00") {
+          row[endField] = row.Jam_Selesai_Rencana;
+        }
+        row.Addtitional_Mulai = row.Addtitional_Mulai || "00:00";
+        row.Addtitional_Selesai = row.Addtitional_Selesai || "00:00";
+        row[totalField] = calculateRealisasiTotal(row);
+      } else {
+        row[totalField] = calcDurationHHMM(row[startField], row[endField]);
+      }
+    }
+    renderDetailEditor();
+  };
+
+  window.updateDetailEditSubCuti = (idx, newSub) => {
+    const row = activeDetailEditRows[idx];
+    if (!row || !isEditable) return;
+    const ctKhususField = isPlan ? "Detail_Rencana_CT_Khusus" : "Detail_Realisasi_CT_Khusus";
+    if (normalizeSubCutiOption(row.Sub_Cuti) === "Cuti Khusus") {
+      row[ctKhususField] = String(row[descField] ?? row[ctKhususField] ?? "");
+    }
+    row.Sub_Cuti = normalizeSubCutiOption(newSub);
+    row[descField] = row.Sub_Cuti === "Cuti Khusus"
+      ? (row[ctKhususField] || "")
+      : (isPlan ? getDefaultDescByStatus("CT", row.Sub_Cuti) : `Batal lembur - ${getDefaultDescByStatus("CT", row.Sub_Cuti)}`);
+    renderDetailEditor();
   };
 
   window.toggleZeroRowApproval = (idx, isChecked) => {
