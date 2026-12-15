@@ -593,14 +593,31 @@ function isSuperAdmin(user = currentUser) {
 
 // Akses modul periode: Personalia untuk ekspor wilayahnya, Payroll untuk monitoring,
 // Admin/Super Admin untuk monitoring global dan perpindahan periode.
+function getPersonaliaClosingMill(user = currentUser) {
+  if (!user || isMultiMillPrivilegedUser(user)) return "";
+  const role = String(user.Role || "").trim().toUpperCase();
+  if (!["PJ", "PERSONALIA"].includes(role)) return "";
+  if (!isPersonaliaUser(user)) return "";
+  const mills = parseAllowedMills(user.Mill_Code || "");
+  if (mills.length !== 1 || mills[0] === "ALL" || !ALL_20_MILLS.includes(mills[0])) return "";
+  return mills[0];
+}
+
+function isPersonaliaClosingUser(user = currentUser) {
+  return getPersonaliaClosingMill(user) !== "";
+}
+
+function hasPersonaliaClosingPermission() {
+  return hasPermission("closing.view") ||
+    (hasPermission("rencana.view") && hasPermission("realisasi.view") && hasPermission("approved.view"));
+}
+
 function canAccessPeriodClosingPanel(user = currentUser) {
   if (!user) return false;
   const role = String(user.Role || "").trim().toUpperCase();
   if (isSuperAdmin(user) || role === "ADMIN") return true;
   if (role === "PAYROLL") return hasPermission("closing.view");
-  return isKeraniPersonalia(user) && role === "PJ" &&
-    hasPermission("rencana.view") && hasPermission("realisasi.view") && hasPermission("approved.view") &&
-    getSinglePersonaliaMill(user) !== "";
+  return isPersonaliaClosingUser(user) && hasPersonaliaClosingPermission();
 }
 
 function canManageGlobalClosingPeriod(user = currentUser) {
@@ -610,9 +627,7 @@ function canManageGlobalClosingPeriod(user = currentUser) {
 }
 
 function canAccessPersonaliaClosingMonitor(user = currentUser) {
-  return Boolean(user) && String(user.Role || "").trim().toUpperCase() === "PJ" &&
-    isKeraniPersonalia(user) && getSinglePersonaliaMill(user) !== "" &&
-    hasPermission("rencana.view") && hasPermission("realisasi.view") && hasPermission("approved.view");
+  return isPersonaliaClosingUser(user) && hasPersonaliaClosingPermission();
 }
 
 
@@ -961,7 +976,7 @@ function curatedRecommendedPermissionsForUser(user) {
       // Dapat melihat Approved Final semua Department di Mill sendiri, tanpa approval lintas Department.
       allow("sakit.view", "sakit.upload", "master.view", "master.add", "master.edit",
         "master.mutasi_request", "mutasi.view", "approved.export_pdf", "approved.export_excel",
-        "sakit.download_bulk");
+        "sakit.download_bulk", "closing.view");
     }
   } else if (role === "Asisten") {
     // Asisten hanya menangani persetujuan Department sendiri, bukan edit data operasional.
@@ -6194,15 +6209,63 @@ function getPeriodAuditForMills(mills, from, to, data = closingMonitorData) {
     }
   });
 
+  const periodDates = getClosingPeriodDateList(from, to);
+  const totalDays = periodDates.length;
+  let totalDaySlots = 0;
+  let planFinalDays = 0;
+  let realizationFinalDays = 0;
+
+  millSet.forEach(mill => {
+    const depts = getClosingDepartmentsForMill(mill, data);
+    const targetDepts = depts.length ? depts : [""];
+    targetDepts.forEach(dept => {
+      periodDates.forEach(date => {
+        totalDaySlots += 1;
+        const datePlans = plans.filter(p =>
+          String(p.Mill_Code || "").toUpperCase() === mill &&
+          (!dept || String(p.Department || "").toUpperCase() === dept) &&
+          String(p.Tanggal_Lembur || "") === date
+        );
+        const dateReas = realizations.filter(r =>
+          String(r.Mill_Code || "").toUpperCase() === mill &&
+          (!dept || String(r.Department || "").toUpperCase() === dept) &&
+          String(r.Tanggal_Lembur || "") === date
+        );
+        const plansDone = datePlans.filter(p => String(p.Status_Rencana || "") === "Approved MM").length;
+        const reasDone = dateReas.filter(r => String(r.Status_Realisasi || "") === "Approved Final").length;
+        const dayPlanOk = datePlans.length > 0 && plansDone === datePlans.length;
+        const allPlansHaveFinalRea = datePlans.length > 0 && datePlans.every(p =>
+          dateReas.some(r => String(r.ID_Rencana || "") === String(p.ID_Rencana || "") && String(r.Status_Realisasi || "") === "Approved Final")
+        );
+        const dayReaOk = dayPlanOk && dateReas.length > 0 && reasDone === dateReas.length && allPlansHaveFinalRea;
+        if (dayPlanOk) planFinalDays += 1;
+        if (dayReaOk) realizationFinalDays += 1;
+      });
+    });
+  });
+
   const uniqueProblems = [...new Set(problems)];
   const finalPlans = plans.filter(p => String(p.Status_Rencana || "") === "Approved MM");
   const finalRealisations = realizations.filter(r => String(r.Status_Realisasi || "") === "Approved Final");
+  const incompleteDaySlots = Math.max(0, totalDaySlots - realizationFinalDays);
   return {
     mills: [...millSet], plans, realizations, approvedRows, finalPlans, finalRealisations,
+    totalDays, totalDaySlots, planFinalDays, realizationFinalDays, incompleteDaySlots,
     problems: uniqueProblems,
-    complete: uniqueProblems.length === 0,
+    complete: uniqueProblems.length === 0 && totalDaySlots > 0 && planFinalDays === totalDaySlots && realizationFinalDays === totalDaySlots,
     empty: plans.length === 0 && realizations.length === 0
   };
+}
+
+function getClosingPeriodDateList(from, to) {
+  const startDate = new Date(`${from}T00:00:00`);
+  const endDate = new Date(`${to}T00:00:00`);
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || startDate > endDate) return [];
+  const dates = [];
+  for (const cursor = new Date(startDate); cursor <= endDate; cursor.setDate(cursor.getDate() + 1)) {
+    dates.push(`${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}-${String(cursor.getDate()).padStart(2, "0")}`);
+  }
+  return dates;
 }
 
 function getClosingAuditForDepartment(mill, department, from, to, data = closingMonitorData) {
@@ -6230,12 +6293,13 @@ function getClosingDepartmentsForMill(mill, data = closingMonitorData) {
 
 function getDepartmentProgress(mill, department, range, data = closingMonitorData) {
   const audit = getClosingAuditForDepartment(mill, department, range.from, range.to, data);
+  const totalDays = audit.totalDays || getClosingPeriodDateList(range.from, range.to).length;
   return {
     ...audit,
-    planTotal: audit.plans.length,
-    planFinal: audit.finalPlans.length,
-    realizationTotal: audit.realizations.length,
-    realizationFinal: audit.finalRealisations.length
+    planTotal: totalDays,
+    planFinal: audit.planFinalDays,
+    realizationTotal: totalDays,
+    realizationFinal: audit.realizationFinalDays
   };
 }
 
@@ -6274,10 +6338,10 @@ function renderClosingProgressBar(done, total) {
 }
 
 function renderClosingMillCard(mill, audit) {
-  const totalPlan = audit.plans.length;
-  const totalRea = audit.realizations.length;
-  const planFinal = audit.finalPlans.length;
-  const reaFinal = audit.finalRealisations.length;
+  const totalPlan = audit.totalDaySlots || audit.totalDays || 0;
+  const totalRea = audit.totalDaySlots || audit.totalDays || 0;
+  const planFinal = audit.planFinalDays ?? audit.finalPlans.length;
+  const reaFinal = audit.realizationFinalDays ?? audit.finalRealisations.length;
   const noData = audit.empty;
   const complete = audit.complete && !noData;
   const badge = noData
@@ -6535,19 +6599,25 @@ async function renderPeriodClosingPanel() {
     }
 
     if (isPersonaliaViewer) {
-      const mill = getSinglePersonaliaMill(currentUser);
+      const mill = getPersonaliaClosingMill(currentUser);
       const audit = getPeriodAuditForMills([mill], range.from, range.to, closingMonitorData);
       const departments = getClosingDepartmentsForMill(mill, closingMonitorData);
       const deptReady = departments.filter(dept => {
         const d = getDepartmentProgress(mill, dept, range, closingMonitorData);
         return d.complete && !d.empty;
       }).length;
+      if (ownSummary && !isPayrollViewer && !isAdminViewer) {
+        ownSummary.innerHTML = `<strong>Calculate & Monitoring Personalia (${escapeHtml(mill)}) — Periode ${formatDateDDMMYYYY(range.from)} – ${formatDateDDMMYYYY(range.to)}</strong><br>Total ${audit.totalDays} hari kalender pada periode ini. ${deptReady} dari ${departments.length} Department sudah menyelesaikan seluruh hari hingga Final (${audit.realizationFinalDays}/${audit.totalDaySlots} hari-department Final) untuk dipantau Payroll dan Admin.`;
+      }
       const summaryEl = document.getElementById("closing-personalia-summary");
       const deptEl = document.getElementById("closing-personalia-dept-grid");
       if (summaryEl) {
-        summaryEl.innerHTML = `<div class="closing-personalia-head"><div><strong>Monitoring Update Wilayah ${escapeHtml(mill)}</strong><span>Status yang tampil akan dibaca Payroll saat menekan Refresh Data.</span></div><span class="closing-status-pill ${audit.complete && !audit.empty ? "done" : "wait"}">${audit.complete && !audit.empty ? "Semua Final" : "Perlu Update"}</span></div>
-          <div class="closing-personalia-stats"><div><strong>${audit.finalPlans.length}/${audit.plans.length}</strong><small>Rencana Final</small></div><div><strong>${audit.finalRealisations.length}/${audit.realizations.length}</strong><small>Realisasi Final</small></div><div><strong>${deptReady}/${departments.length}</strong><small>Department sudah Final</small></div></div>
-          ${audit.empty ? `<p class="closing-date-warning">Belum ada transaksi pada Mill ini di periode aktif.</p>` : audit.complete ? `<p class="closing-success-note">Seluruh transaksi yang tercatat sudah memenuhi status Final.</p>` : `<p class="closing-date-warning">Masih ada ${audit.problems.length} bagian transaksi yang memerlukan penyelesaian approval.</p>`}`;
+        const pendingInfo = audit.problems.length
+          ? `Masih ada ${audit.problems.length} approval transaksi tertunda dan ${audit.incompleteDaySlots} hari-department belum Final.`
+          : `Masih ada ${audit.incompleteDaySlots} hari-department yang belum mencapai status Final (${audit.totalDays} hari/bulan).`;
+        summaryEl.innerHTML = `<div class="closing-personalia-head"><div><strong>Monitoring Update Wilayah ${escapeHtml(mill)}</strong><span>Hasil Calculate & status Final wilayah ini dibaca langsung oleh Payroll dan Admin.</span></div><span class="closing-status-pill ${audit.complete && !audit.empty ? "done" : "wait"}">${audit.complete && !audit.empty ? "Semua Final" : "Perlu Update"}</span></div>
+          <div class="closing-personalia-stats"><div><strong>${audit.planFinalDays}/${audit.totalDaySlots}</strong><small>Rencana Final</small></div><div><strong>${audit.realizationFinalDays}/${audit.totalDaySlots}</strong><small>Realisasi Final</small></div><div><strong>${deptReady}/${departments.length}</strong><small>Department sudah Final</small></div></div>
+          ${audit.empty ? `<p class="closing-date-warning">Belum ada transaksi pada Mill ini di periode aktif (0/${audit.totalDays} hari).</p>` : audit.complete ? `<p class="closing-success-note">Seluruh hari pada periode aktif (${audit.totalDays}/${audit.totalDays} hari) telah memenuhi status Final.</p>` : `<p class="closing-date-warning">${pendingInfo}</p>`}`;
       }
       if (deptEl) deptEl.innerHTML = `<div class="closing-dept-grid">${renderClosingDepartmentCards(mill, closingMonitorData, range)}</div>`;
     }
@@ -6617,6 +6687,9 @@ async function switchGlobalClosingPeriod() {
     ALL_20_MILLS.forEach(mill => {
       const audit = getPeriodAuditForMills([mill], currentRange.from, currentRange.to, freshData);
       if (audit.empty) problems.push(`${mill}: belum ada transaksi pada periode ini; pastikan status kegiatan/Nihil telah dikonfirmasi sesuai prosedur.`);
+      else if (audit.incompleteDaySlots > 0 && audit.problems.length === 0) {
+        problems.push(`${mill}: baru ${audit.realizationFinalDays}/${audit.totalDaySlots} hari-department yang Final (${audit.totalDays} hari kalender).`);
+      }
       audit.problems.slice(0, 4).forEach(problem => problems.push(`${mill}: ${problem}`));
     });
     if (problems.length) {
