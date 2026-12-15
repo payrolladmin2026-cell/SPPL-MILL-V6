@@ -4,13 +4,14 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 
 // =========================================================================
-// 0. KONFIGURASI URL APPS SCRIPT (/exec) & DAFTAR 20 MILL + 8 DEPARTMENT
+// 0. KONFIGURASI URL APPS SCRIPT (/exec) & DAFTAR 24 MILL + 8 DEPARTMENT
 // =========================================================================
 const GOOGLE_SHEETS_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbw288M-HUuvSMLFe0D2OK_kK3peOLQ-xwhMj2i2LwiN3nk5BsdcAi72PJeMsRpEWigJ/exec";
 
 const ALL_20_MILLS = [
   "K05", "K06", "K07", "K09", "K10", "K11", "K12", "K13", "K14", "K15",
-  "K18", "K19", "K21", "K23", "K24", "K25", "K26", "K27", "K28", "K29"
+  "K18", "K19", "K21", "K23", "K24", "K25", "K26", "K27", "K28", "K29",
+  "K33", "K34", "KXX", "KXY"
 ];
 
 const ALL_8_DEPARTMENTS = [
