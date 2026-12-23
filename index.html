@@ -11,9 +11,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="SPPL Mill">
   <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23198754'/><text x='50' y='72' font-size='64' text-anchor='middle'>🌴</text></svg>">
-  <title>SPPL Mill V7 - Sistem Perencanaan & Realisasi Lembur</title>
+  <title>SPPL Mill - Sistem Perencanaan & Realisasi Lembur</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌴</text></svg>">
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=master-mills-2" />
   <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
@@ -32,7 +32,7 @@
   <section id="login-screen" class="login-wrapper">
     <div class="login-card">
       <div class="login-header">
-        <span class="badge-version">SPPL MILL V7</span>
+        <span class="badge-version">SPPL MILL</span>
         <h1>Portal Manajemen Lembur</h1>
         <p>Sistem Perencanaan &amp; Realisasi Lembur (20 Mill)</p>
       </div>
@@ -64,7 +64,7 @@
           <div class="brand-divider"></div>
           <div class="brand-title">
             <span class="brand-main">SPPL</span><span class="brand-accent">MILL</span>
-            <span class="brand-ver">V7</span>
+            <span class="brand-ver"></span>
           </div>
         </div>
 
@@ -111,35 +111,39 @@
       </div>
 
       <nav class="topbar-nav-row" id="nav-menu" aria-label="Navigasi Utama">
-        <button type="button" class="c-nav-item active" data-view="view-dashboard" aria-label="Dashboard: ringkasan lembur" title="Ringkasan aktivitas dan tren lembur">
+        <!-- Posisi 1: Dashboard -->
+        <button type="button" class="c-nav-item active" data-view="view-dashboard" aria-label="Dashboard" title="Ringkasan aktivitas dan tren lembur">
           <span class="nav-ico">📈</span>
-          <span class="nav-copy"><span class="nav-title">Dashboard</span><small class="nav-caption">Ringkasan lembur</small></span>
+          <span class="nav-copy"><span class="nav-title">Dashboard</span><small class="nav-caption">Ringkasan</small></span>
         </button>
 
-        <div class="nav-group-wrap" id="nav-group-operasional">
-          <button type="button" class="nav-group-trigger nav-operasional-trigger" aria-haspopup="true" aria-expanded="false" aria-controls="nav-popup-operasional" aria-label="Buka menu Operasional">
-            <span class="nav-ico">✚</span>
-            <span class="nav-copy"><span class="nav-title">Operasional</span><small class="nav-caption">Rencana &amp; realisasi</small></span>
-          </button>
-          <div class="nav-group-popup" id="nav-popup-operasional" aria-label="Pilihan menu Operasional">
-            <button type="button" class="c-nav-item nav-group-child" data-view="view-rencana" aria-label="Rencana lembur" title="Buat dan pantau pengajuan rencana">
-              <span class="nav-ico">📋</span>
-              <span class="nav-copy"><span class="nav-title">Rencana</span><small class="nav-caption">Buat dan pantau pengajuan</small></span>
-            </button>
-            <button type="button" class="c-nav-item nav-group-child" data-view="view-realisasi" aria-label="Realisasi lembur" title="Isi hasil lembur dari Rencana Approved MM">
-              <span class="nav-ico">⏱️</span>
-              <span class="nav-copy"><span class="nav-title">Realisasi</span><small class="nav-caption">Isi hasil lembur</small></span>
-            </button>
-          </div>
-        </div>
-
-        <button type="button" class="c-nav-item" data-view="view-approved" aria-label="Approved: data SPPL final" title="Data SPPL yang sudah final">
+        <!-- Posisi 2: Approved tetap menjadi menu utama tersendiri. -->
+        <button type="button" class="c-nav-item" data-view="view-approved" aria-label="Approved SPPL" title="Data SPPL yang sudah final">
           <span class="nav-ico">✅</span>
           <span class="nav-copy"><span class="nav-title">Approved</span><small class="nav-caption">Data final</small></span>
         </button>
 
+        <!-- Posisi 3: tombol tengah Operasional membuka pilihan Rencana/Realisasi. -->
+        <div class="nav-group-wrap" id="nav-group-operasional">
+          <button type="button" class="nav-group-trigger nav-operasional-trigger" aria-haspopup="true" aria-expanded="false" aria-controls="nav-popup-operasional" aria-label="Buka menu Operasional">
+            <span class="nav-ico">✚</span>
+            <span class="nav-copy"><span class="nav-title">Operasional</span><small class="nav-caption">Rencana &amp; Realisasi</small></span>
+          </button>
+          <div class="nav-group-popup" id="nav-popup-operasional" aria-label="Pilihan menu Operasional">
+            <button type="button" class="c-nav-item nav-group-child" data-view="view-rencana" aria-label="Rencana lembur" title="Pengajuan dan persetujuan Rencana">
+              <span class="nav-ico">📋</span>
+              <span class="nav-copy"><span class="nav-title">Rencana</span><small class="nav-caption">Pengajuan &amp; persetujuan</small></span>
+            </button>
+            <button type="button" class="c-nav-item nav-group-child" data-view="view-realisasi" aria-label="Realisasi lembur" title="Pengisian hasil lembur">
+              <span class="nav-ico">⏱️</span>
+              <span class="nav-copy"><span class="nav-title">Realisasi</span><small class="nav-caption">Hasil lembur</small></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Posisi 4: semua menu tambahan mengikuti izin masing-masing. -->
         <div class="nav-group-wrap" id="nav-group-lainnya">
-          <button type="button" class="nav-group-trigger" aria-haspopup="true" aria-expanded="false" aria-controls="nav-popup-lainnya" aria-label="Buka menu lainnya">
+          <button type="button" class="nav-group-trigger" aria-haspopup="true" aria-expanded="false" aria-controls="nav-popup-lainnya" aria-label="Buka menu Lainnya">
             <span class="nav-ico">☷</span>
             <span class="nav-copy"><span class="nav-title">Lainnya</span><small class="nav-caption">Menu tambahan</small></span>
           </button>
@@ -149,16 +153,22 @@
               <span class="nav-copy"><span class="nav-title">Sakit &amp; ITD</span><small class="nav-caption">Sakit dan izin</small></span>
               <span id="badge-sakit-itd-nav" class="notif-dot-inline hidden">0</span>
             </button>
-            <button type="button" class="c-nav-item nav-group-child personalia-only hidden" data-view="view-master-karyawan" aria-label="Data karyawan" title="Master data karyawan">
+            <button type="button" class="c-nav-item nav-group-child hidden" data-view="view-master-karyawan" aria-label="Data Karyawan" title="Master data karyawan">
               <span class="nav-ico">👥</span>
               <span class="nav-copy"><span class="nav-title">Karyawan</span><small class="nav-caption">Master data</small></span>
             </button>
-            <button type="button" class="c-nav-item nav-group-child admin-or-payroll-only hidden" data-view="view-admin" aria-label="Monitoring dan periode" title="Monitoring periode dan sistem">
+            <button type="button" class="c-nav-item nav-group-child hidden" data-view="view-admin" aria-label="Monitoring dan Admin" title="Monitoring periode, pengaturan, dan panel Admin yang diizinkan">
               <span class="nav-ico">⚙️</span>
-              <span class="nav-copy"><span class="nav-title">Monitoring</span><small class="nav-caption">Periode dan sistem</small></span>
+              <span class="nav-copy"><span class="nav-title">Monitoring</span><small class="nav-caption">Periode &amp; Admin</small></span>
             </button>
           </div>
         </div>
+
+        <!-- Posisi 5: pintasan terpisah ke panel monitor sesi, hanya bagi yang berizin. -->
+        <button type="button" id="nav-monitor-sessions" class="c-nav-item nav-mobile-only hidden" aria-label="Monitor Sesi Login" title="Monitor akun dan perangkat aktif">
+          <span class="nav-ico">🖥️</span>
+          <span class="nav-copy"><span class="nav-title">Monitor Sesi</span><small class="nav-caption">Akun &amp; perangkat</small></span>
+        </button>
       </nav>
     </header>
 
@@ -167,7 +177,7 @@
       <section id="view-dashboard" class="view-section hidden">
         <div class="dash-hero glass-surface">
           <div class="dash-hero-copy">
-            <span class="dash-eyebrow">⚡ ANALITIK REAL-TIME • SPPL MILL V7</span>
+            <span class="dash-eyebrow">⚡ ANALITIK REAL-TIME • SPPL MILL</span>
             <h2>Dashboard Utama &amp; Tren Lembur</h2>
             <p id="dash-scope-subtitle">Pantau tren jam lembur harian, personil, dan Olah TBS sesuai cakupan department akun Anda.</p>
           </div>
@@ -956,7 +966,41 @@
               <div class="access-empty-state">Cari User ID, centang akun yang diinginkan, lalu atur hak aksesnya.</div>
             </div>
           </section>
-          <div class="panel-box" data-permission-panel="admin.sessions.view" style="grid-column:1/-1;">
+          <section id="master-mills-management-panel" class="panel-box master-mills-management-panel hidden" data-permission-panel="admin.mills.manage" style="grid-column:1/-1;border-left:4px solid #0f766e;">
+            <div class="master-mills-heading">
+              <div>
+                <h3>🗺️ Master Wilayah / Mill</h3>
+                <p class="text-muted">Tambah wilayah baru langsung dari aplikasi. Kode dan nama wilayah disimpan di Firebase, lalu otomatis tersedia pada pilihan Mill, filter, akses akun, Data Karyawan, Mutasi, dan Monitoring Periode.</p>
+              </div>
+              <span class="master-mills-admin-pill">ADMIN</span>
+            </div>
+            <form id="form-add-master-mill" class="master-mills-form" onsubmit="submitMasterMill(event)">
+              <div class="form-group">
+                <label for="master-mill-code">Kode Wilayah / Mill *</label>
+                <input id="master-mill-code" type="text" maxlength="12" minlength="2" placeholder="Contoh: K30" required autocomplete="off" pattern="[A-Za-z0-9_-]{2,12}" />
+                <small>2–12 karakter, gunakan huruf/angka. Kode menjadi identitas wilayah dan tidak boleh duplikat.</small>
+              </div>
+              <div class="form-group">
+                <label for="master-mill-name">Nama Wilayah *</label>
+                <input id="master-mill-name" type="text" maxlength="80" placeholder="Contoh: Mill Sungai Baru" required autocomplete="off" />
+                <small>Nama tampilan boleh berupa nama resmi Mill.</small>
+              </div>
+              <div class="master-mills-submit-wrap">
+                <button type="submit" id="btn-save-master-mill" class="btn btn-primary">＋ Simpan Wilayah Baru</button>
+              </div>
+            </form>
+            <div id="master-mill-save-status" class="master-mill-save-status" role="status" aria-live="polite"></div>
+            <div class="master-mills-list-heading"><strong>Wilayah Terdaftar</strong><span id="master-mills-count" class="text-muted">Memuat...</span></div>
+            <div class="table-responsive">
+              <table class="data-table master-mills-table">
+                <thead><tr><th>Kode</th><th>Nama Wilayah</th><th>Status</th><th>Terdaftar</th></tr></thead>
+                <tbody id="master-mills-tbody"><tr><td colspan="4">Memuat Master Wilayah...</td></tr></tbody>
+              </table>
+            </div>
+            <p class="master-mills-note">Catatan: wilayah lama tetap dipertahankan. Wilayah yang sudah dipakai transaksi tidak dihapus dari riwayat. Untuk menjaga jejak audit, fitur ini hanya menambahkan kode baru; kode wilayah yang sudah digunakan tidak dapat diganti dari menu ini.</p>
+          </section>
+
+          <div id="admin-session-monitor-panel" class="panel-box" data-permission-panel="admin.sessions.view" tabindex="-1" style="grid-column:1/-1;scroll-margin-top:18px;scroll-margin-bottom:120px;">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
               <h3 style="margin:0;">Monitor Seluruh Akun User &amp; Perangkat Aktif (Kick Sesi)</h3>
               <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">
@@ -965,7 +1009,7 @@
                 <button type="button" class="btn btn-sm btn-secondary" onclick="refreshAllData()">🔄 Segarkan Status Online</button>
               </div>
             </div>
-            <p class="text-muted" style="margin-bottom:10px;">Menu ini hanya untuk Payroll, Admin, dan Super Admin sesuai hak akses. Pantauan koneksi diperbarui langsung dari Firebase. Perangkat akan logout otomatis setelah 60 menit tidak aktif, dengan peringatan 1 menit sebelumnya. Force Disconnect hanya memutus sesi perangkat pada akun yang dipilih.</p>
+            <p class="text-muted" style="margin-bottom:10px;">Menu ini hanya tampil bagi akun yang diberi izin admin.sessions.view. Tindakan Kick/nonaktifkan akun memerlukan izin admin.sessions.kick. Pantauan koneksi diperbarui langsung dari Firebase. Perangkat akan logout otomatis setelah 60 menit tidak aktif, dengan peringatan 1 menit sebelumnya. Force Disconnect hanya memutus sesi perangkat pada akun yang dipilih.</p>
             <div id="connection-monitor-summary" class="connection-monitor-summary" aria-live="polite"></div>
             <div class="monitor-toolbar">
               <label for="admin-users-monitor-search">Cari akun berdasarkan User ID, nama, role, Mill, Department, atau Device ID</label>
@@ -1314,8 +1358,8 @@
       closeMobileNavPopups();
     });
 
-    document.getElementById("notif-dropdown")?.addEventListener("click", (e) => e.stopPropagation());
-    document.getElementById("profile-dropdown")?.addEventListener("click", (e) => e.stopPropagation());
+    document.getElementById("notif-dropdown")?.addEventListener("click", event => event.stopPropagation());
+    document.getElementById("profile-dropdown")?.addEventListener("click", event => event.stopPropagation());
 
     document.querySelectorAll(".nav-group-trigger").forEach(trigger => {
       trigger.addEventListener("click", event => {
@@ -1339,29 +1383,55 @@
       if (event.key === "Escape") closeMobileNavPopups();
     });
 
-    window.switchView = function (target) {
+    window.switchView = function (target, scrollTarget = "") {
       if (typeof window.canOpenSpplView === "function" && !window.canOpenSpplView(target)) {
-        alert("Akses ditolak. Dashboard ini belum diberikan oleh Super Admin.");
+        alert("Akses ditolak. Dashboard atau menu ini belum diberikan oleh Super Admin.");
+        closeMobileNavPopups();
         return;
       }
-      document.querySelectorAll(".c-nav-item").forEach(button => button.classList.remove("active"));
-      document.querySelectorAll(`[data-view="${target}"]`).forEach(button => button.classList.add("active"));
+      if (scrollTarget === "admin-session-monitor-panel" &&
+          !(typeof window.canOpenSessionMonitor === "function" && window.canOpenSessionMonitor())) {
+        alert("Akses Monitor Sesi Login belum diberikan kepada akun ini.");
+        return;
+      }
+
+      document.querySelectorAll("#nav-menu .c-nav-item").forEach(button => button.classList.remove("active"));
+      if (scrollTarget === "admin-session-monitor-panel") {
+        document.getElementById("nav-monitor-sessions")?.classList.add("active");
+      } else {
+        document.querySelectorAll(`#nav-menu .c-nav-item[data-view="${target}"]`).forEach(button => button.classList.add("active"));
+      }
       document.querySelectorAll(".nav-group-wrap").forEach(group => {
-        group.classList.toggle("has-active", !!group.querySelector(`.nav-group-child[data-view="${target}"]`));
+        const containsTarget = !!group.querySelector(`.nav-group-child[data-view="${target}"]`);
+        group.classList.toggle("has-active", containsTarget);
       });
+
       document.querySelectorAll(".view-section").forEach(section => section.classList.add("hidden"));
       document.getElementById(target)?.classList.remove("hidden");
       closeMobileNavPopups();
+
       if (target === "view-dashboard" && typeof window.renderMainDashboard === "function") {
         window.renderMainDashboard();
       }
+      if (scrollTarget) {
+        requestAnimationFrame(() => {
+          document.getElementById(scrollTarget)?.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      } else {
+        document.querySelector(".main-container")?.scrollTo?.({ top: 0, behavior: "smooth" });
+      }
     };
 
-    document.querySelectorAll(".c-nav-item[data-view]").forEach(button => {
+    document.querySelectorAll("#nav-menu .c-nav-item[data-view]").forEach(button => {
       button.addEventListener("click", () => window.switchView(button.dataset.view));
     });
+
+    document.getElementById("nav-monitor-sessions")?.addEventListener("click", () => {
+      window.switchView("view-admin", "admin-session-monitor-panel");
+    });
+
   </script>
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=master-mills-3"></script>
   <script type="module" src="./security-watermark.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
