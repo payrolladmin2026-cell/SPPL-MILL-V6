@@ -68,13 +68,6 @@
           </div>
         </div>
 
-        <div class="global-search-box">
-          <span class="search-icon">🔍</span>
-          <input type="text" id="global-search-input" placeholder="Cari karyawan, NIK, ID SPPL, atau departemen..." />
-          <kbd class="kbd-shortcut">Ctrl</kbd>
-          <kbd class="kbd-shortcut">K</kbd>
-        </div>
-
         <div class="topbar-actions">
           <button class="icon-btn" data-permission-toggle="admin.sheets.sync" data-action="refresh-all-system" title="Refresh Semua Data: Users, Data_Master, Hak Akses dan Transaksi" onclick="refreshAllSystemData(true)">
             🔄
@@ -117,29 +110,204 @@
         </div>
       </div>
 
-      <nav class="topbar-nav-row" id="nav-menu">
-        <button class="c-nav-item active" data-view="view-rencana">
-          <span class="nav-ico">📋</span> Dashboard ID &amp; Rencana
+      <nav class="topbar-nav-row" id="nav-menu" aria-label="Navigasi Utama">
+        <button type="button" class="c-nav-item active" data-view="view-dashboard" aria-label="Dashboard: ringkasan lembur" title="Ringkasan aktivitas dan tren lembur">
+          <span class="nav-ico">📈</span>
+          <span class="nav-copy"><span class="nav-title">Dashboard</span><small class="nav-caption">Ringkasan lembur</small></span>
         </button>
-        <button class="c-nav-item" data-view="view-realisasi">
-          <span class="nav-ico">⏱️</span> Realisasi Lembur
+
+        <div class="nav-group-wrap" id="nav-group-operasional">
+          <button type="button" class="nav-group-trigger nav-operasional-trigger" aria-haspopup="true" aria-expanded="false" aria-controls="nav-popup-operasional" aria-label="Buka menu Operasional">
+            <span class="nav-ico">✚</span>
+            <span class="nav-copy"><span class="nav-title">Operasional</span><small class="nav-caption">Rencana &amp; realisasi</small></span>
+          </button>
+          <div class="nav-group-popup" id="nav-popup-operasional" aria-label="Pilihan menu Operasional">
+            <button type="button" class="c-nav-item nav-group-child" data-view="view-rencana" aria-label="Rencana lembur" title="Buat dan pantau pengajuan rencana">
+              <span class="nav-ico">📋</span>
+              <span class="nav-copy"><span class="nav-title">Rencana</span><small class="nav-caption">Buat dan pantau pengajuan</small></span>
+            </button>
+            <button type="button" class="c-nav-item nav-group-child" data-view="view-realisasi" aria-label="Realisasi lembur" title="Isi hasil lembur dari Rencana Approved MM">
+              <span class="nav-ico">⏱️</span>
+              <span class="nav-copy"><span class="nav-title">Realisasi</span><small class="nav-caption">Isi hasil lembur</small></span>
+            </button>
+          </div>
+        </div>
+
+        <button type="button" class="c-nav-item" data-view="view-approved" aria-label="Approved: data SPPL final" title="Data SPPL yang sudah final">
+          <span class="nav-ico">✅</span>
+          <span class="nav-copy"><span class="nav-title">Approved</span><small class="nav-caption">Data final</small></span>
         </button>
-        <button class="c-nav-item" data-view="view-approved">
-          <span class="nav-ico">✅</span> Approved SPPL (Final)
-        </button>
-        <button class="c-nav-item sakit-itd-only hidden" data-view="view-sakit-itd">
-          <span class="nav-ico">🏥</span> Dashboard Sakit &amp; ITD <span id="badge-sakit-itd-nav" class="notif-dot-inline hidden">0</span>
-        </button>
-        <button class="c-nav-item personalia-only hidden" data-view="view-master-karyawan">
-          <span class="nav-ico">👥</span> Kelola Data Karyawan
-        </button>
-        <button class="c-nav-item admin-or-payroll-only hidden" data-view="view-admin">
-          <span class="nav-ico">⚙️</span> Monitoring &amp; Periode
-        </button>
+
+        <div class="nav-group-wrap" id="nav-group-lainnya">
+          <button type="button" class="nav-group-trigger" aria-haspopup="true" aria-expanded="false" aria-controls="nav-popup-lainnya" aria-label="Buka menu lainnya">
+            <span class="nav-ico">☷</span>
+            <span class="nav-copy"><span class="nav-title">Lainnya</span><small class="nav-caption">Menu tambahan</small></span>
+          </button>
+          <div class="nav-group-popup" id="nav-popup-lainnya" aria-label="Menu tambahan">
+            <button type="button" class="c-nav-item nav-group-child sakit-itd-only hidden" data-view="view-sakit-itd" aria-label="Sakit dan ITD" title="Pengelolaan sakit dan izin">
+              <span class="nav-ico">🏥</span>
+              <span class="nav-copy"><span class="nav-title">Sakit &amp; ITD</span><small class="nav-caption">Sakit dan izin</small></span>
+              <span id="badge-sakit-itd-nav" class="notif-dot-inline hidden">0</span>
+            </button>
+            <button type="button" class="c-nav-item nav-group-child personalia-only hidden" data-view="view-master-karyawan" aria-label="Data karyawan" title="Master data karyawan">
+              <span class="nav-ico">👥</span>
+              <span class="nav-copy"><span class="nav-title">Karyawan</span><small class="nav-caption">Master data</small></span>
+            </button>
+            <button type="button" class="c-nav-item nav-group-child admin-or-payroll-only hidden" data-view="view-admin" aria-label="Monitoring dan periode" title="Monitoring periode dan sistem">
+              <span class="nav-ico">⚙️</span>
+              <span class="nav-copy"><span class="nav-title">Monitoring</span><small class="nav-caption">Periode dan sistem</small></span>
+            </button>
+          </div>
+        </div>
       </nav>
     </header>
 
     <main class="main-container">
+      <!-- ================= VIEW 0: DASHBOARD UTAMA TREN LEMBUR PER DEPARTMENT ================= -->
+      <section id="view-dashboard" class="view-section hidden">
+        <div class="dash-hero glass-surface">
+          <div class="dash-hero-copy">
+            <span class="dash-eyebrow">⚡ ANALITIK REAL-TIME • SPPL MILL V7</span>
+            <h2>Dashboard Utama &amp; Tren Lembur</h2>
+            <p id="dash-scope-subtitle">Pantau tren jam lembur harian, personil, dan Olah TBS sesuai cakupan department akun Anda.</p>
+          </div>
+          <div class="dash-hero-actions">
+            <span id="dash-active-scope-badge" class="dash-scope-pill">Memuat cakupan...</span>
+            <button type="button" class="btn btn-secondary dash-refresh-btn" onclick="renderMainDashboard()">↻ Segarkan Grafik</button>
+          </div>
+        </div>
+
+        <div class="filter-bar dash-filter-bar">
+          <div class="dash-quick-pills" id="dash-quick-ranges" role="group" aria-label="Rentang Cepat">
+            <button type="button" class="dash-pill" data-range="PERIOD" onclick="setDashQuickRange('PERIOD')">Periode Aktif</button>
+            <button type="button" class="dash-pill" data-range="14D" onclick="setDashQuickRange('14D')">14 Hari</button>
+            <button type="button" class="dash-pill active" data-range="30D" onclick="setDashQuickRange('30D')">30 Hari</button>
+            <button type="button" class="dash-pill" data-range="ALL" onclick="setDashQuickRange('ALL')">Semua</button>
+          </div>
+          <div class="dash-filter-inputs">
+            <input type="date" id="dash-date-from" aria-label="Tanggal Awal Dashboard" />
+            <input type="date" id="dash-date-to" aria-label="Tanggal Akhir Dashboard" />
+            <select id="dash-filter-mill" aria-label="Filter Mill Dashboard">
+              <option value="ALL">Semua Mill</option>
+            </select>
+            <select id="dash-filter-dept" aria-label="Filter Department Dashboard">
+              <option value="ALL">Semua Department</option>
+            </select>
+            <select id="dash-data-source" aria-label="Sumber Data Tren">
+              <option value="AUTO">Sumber: Otomatis</option>
+            </select>
+            <button type="button" class="btn btn-primary" onclick="renderMainDashboard(false)">Terapkan</button>
+            <button type="button" class="btn btn-secondary" onclick="resetDashFilters()">Reset</button>
+          </div>
+        </div>
+
+        <div id="dash-source-note" class="dash-source-note hidden"></div>
+
+        <div id="dash-kpi-grid" class="dash-kpi-grid"></div>
+
+        <div class="dash-charts-grid">
+          <div class="panel-box dash-chart-card dash-chart-main">
+            <div class="dash-card-head">
+              <div>
+                <h3 id="dash-trend-title">Tren Harian Jumlah Lembur</h3>
+                <small id="dash-trend-sub">Arahkan kursor atau ketuk titik grafik untuk melihat rincian per tanggal</small>
+              </div>
+              <div class="dash-metric-pills" id="dash-metric-pills" role="group" aria-label="Pilih Metrik">
+                <button type="button" class="dash-metric-btn active" data-metric="hours" onclick="setDashChartMetric('hours')">Jam Lembur</button>
+                <button type="button" class="dash-metric-btn" data-metric="headcount" onclick="setDashChartMetric('headcount')">Personil</button>
+                <button type="button" class="dash-metric-btn hidden" id="dash-metric-tbs-btn" data-metric="tbs" onclick="setDashChartMetric('tbs')">Olah TBS (kg)</button>
+              </div>
+            </div>
+            <div class="dash-svg-wrap" id="dash-trend-chart-wrap">
+              <div class="dash-empty-state">Memuat grafik tren lembur...</div>
+            </div>
+          </div>
+
+          <div class="panel-box dash-chart-card dash-chart-side">
+            <div class="dash-card-head">
+              <div>
+                <h3 id="dash-side-title">Distribusi Per Department</h3>
+                <small id="dash-side-sub">Klik baris department untuk menyaring tren</small>
+              </div>
+            </div>
+            <div id="dash-side-chart-wrap" class="dash-side-body">
+              <div class="dash-empty-state">Memuat ringkasan...</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-box dash-table-card">
+          <div class="dash-card-head">
+            <div>
+              <h3>Ringkasan Tren Harian</h3>
+              <small id="dash-table-sub">Menampilkan rekap tanggal terbaru pada filter aktif</small>
+            </div>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table dash-summary-table" id="dash-summary-table">
+              <thead>
+                <tr id="dash-summary-thead-row">
+                  <th>Tanggal</th>
+                  <th>Department</th>
+                  <th>Personil / Baris</th>
+                  <th>Jam Rencana</th>
+                  <th>Jam Realisasi</th>
+                  <th>Selisih</th>
+                  <th class="dash-col-tbs hidden">Olah TBS (kg)</th>
+                </tr>
+              </thead>
+              <tbody id="dash-summary-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- PANEL DASHBOARD PERHITUNGAN DETAIL (TERKONTROL HAK IZIN dashboard_detail.view & .export) -->
+        <div id="dash-detail-panel" class="panel-box dash-table-card hidden" style="margin-top:18px;">
+          <div class="dash-card-head" style="flex-wrap:wrap;gap:10px;">
+            <div>
+              <h3>Perhitungan Detail Jam Lembur &amp; Validasi</h3>
+              <small>Shift Normal (Sen-Jum 7j, Sab 5j, Mgg/Libur 0j) • Istirahat 0j (PROSES &amp; KCP Non-Bengkel) / 2j (unit lain) • Anti-dobel TBS &amp; Man-Days</small>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <select id="dd-filter-note" onchange="renderDashboardDetailTable()" style="padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;font-size:12px;">
+                <option value="ALL">Semua Status / Note</option>
+                <option value="OK">Hanya OK</option>
+                <option value="CEK">Perlu CEK (NPH / BD)</option>
+                <option value="ALERT">ALERT / HOLD</option>
+                <option value="INFO">INFO</option>
+              </select>
+              <button type="button" id="btn-dd-export-csv" class="btn btn-secondary hidden" onclick="exportDashboardDetailCsv()">Export CSV Detail</button>
+            </div>
+          </div>
+
+          <div id="dd-kpi-summary" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:12px 0;"></div>
+
+          <div class="table-responsive">
+            <table class="data-table" id="dd-detail-table" style="font-size:12px;">
+              <thead>
+                <tr>
+                  <th>Tanggal</th>
+                  <th>Mill</th>
+                  <th>Dept / Posisi</th>
+                  <th>Emp No / Nama</th>
+                  <th>Ist (j)</th>
+                  <th>Shift (j)</th>
+                  <th>Span Kerja</th>
+                  <th>NPH</th>
+                  <th>BD</th>
+                  <th>Olah Eff</th>
+                  <th>Std Netto</th>
+                  <th>Aktual</th>
+                  <th>Selisih Netto</th>
+                  <th>Note / Status</th>
+                </tr>
+              </thead>
+              <tbody id="dd-detail-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <!-- ================= VIEW A: DASHBOARD STATUS ID & RENCANA LEMBUR ================= -->
       <section id="view-rencana" class="view-section">
         <div class="section-header">
@@ -284,6 +452,7 @@
                 <th>Total_Jam_Realisasi</th>
                 <th>Detail_Realisasi_Pekerjaan</th>
                 <th>Olah (Mulai-Selesai | Ops)</th>
+                <th>Olah TBS (kg)</th>
                 <th>Shift (Mulai-Selesai)</th>
                 <th>NPH (Status | Jam | Total)</th>
                 <th>Break Down (Status | Jam | Total)</th>
@@ -673,7 +842,6 @@
           <div class="panel-box" data-permission-panel="admin.users.create" style="grid-column:1/-1; border-left: 4px solid #198754;">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
               <h3 style="margin:0;">➕ Buat Akun User ID &amp; Hak Akses Wilayah</h3>
-          <button type="button" class="btn btn-sm btn-success" onclick="promptAddNewMill()">➕ Tambah Wilayah</button>
               <span class="badge" style="background:#e9f7ef;color:#198754;padding:4px 10px;border-radius:12px;font-size:12px;">Akses Admin &amp; Payroll</span>
             </div>
             <p class="text-muted" style="margin-bottom:12px;">Tambahkan akun login baru beserta hak akses wilayah Mill &amp; Department. Data otomatis tersimpan ke Firebase dan Google Sheets.</p>
@@ -927,6 +1095,10 @@
               <input type="text" id="rea-jam-operasional" placeholder="__:__" readonly style="text-align:center;font-weight:bold;background:#e2e8f0;" />
             </div>
             <div class="form-group">
+              <label for="rea-olah-tbs">Olah TBS (kg) *</label>
+              <input type="number" inputmode="decimal" min="0" step="any" id="rea-olah-tbs" placeholder="Contoh: 1300" style="text-align:center;font-weight:700;" />
+            </div>
+            <div class="form-group">
               <label>Jam Mulai Shift *</label>
               <input type="text" inputmode="numeric" maxlength="5" id="rea-mulai-shift" placeholder="__:__" oninput="handleQuickTimeMask(this)" onblur="finalizePanelTime(this)" style="text-align:center;font-weight:700;" />
             </div>
@@ -1129,20 +1301,42 @@
       document.getElementById("notif-dropdown").classList.toggle("hidden");
     });
 
+    const closeMobileNavPopups = () => {
+      document.querySelectorAll(".nav-group-wrap.open").forEach(group => {
+        group.classList.remove("open");
+        group.querySelector(".nav-group-trigger")?.setAttribute("aria-expanded", "false");
+      });
+    };
+
     document.addEventListener("click", () => {
-      document.getElementById("profile-dropdown").classList.add("hidden");
-      document.getElementById("notif-dropdown").classList.add("hidden");
+      document.getElementById("profile-dropdown")?.classList.add("hidden");
+      document.getElementById("notif-dropdown")?.classList.add("hidden");
+      closeMobileNavPopups();
     });
 
-    document.getElementById("notif-dropdown").addEventListener("click", (e) => {
-      e.stopPropagation();
+    document.getElementById("notif-dropdown")?.addEventListener("click", (e) => e.stopPropagation());
+    document.getElementById("profile-dropdown")?.addEventListener("click", (e) => e.stopPropagation());
+
+    document.querySelectorAll(".nav-group-trigger").forEach(trigger => {
+      trigger.addEventListener("click", event => {
+        event.stopPropagation();
+        const group = trigger.closest(".nav-group-wrap");
+        if (!group || group.classList.contains("hidden")) return;
+        const wasOpen = group.classList.contains("open");
+        closeMobileNavPopups();
+        if (!wasOpen) {
+          group.classList.add("open");
+          trigger.setAttribute("aria-expanded", "true");
+        }
+      });
     });
 
-    document.addEventListener("keydown", (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        document.getElementById("global-search-input").focus();
-      }
+    document.querySelectorAll(".nav-group-popup").forEach(popup => {
+      popup.addEventListener("click", event => event.stopPropagation());
+    });
+
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") closeMobileNavPopups();
     });
 
     window.switchView = function (target) {
@@ -1150,14 +1344,21 @@
         alert("Akses ditolak. Dashboard ini belum diberikan oleh Super Admin.");
         return;
       }
-      document.querySelectorAll(".c-nav-item").forEach((b) => b.classList.remove("active"));
-      document.querySelectorAll(`[data-view="${target}"]`).forEach((b) => b.classList.add("active"));
-      document.querySelectorAll(".view-section").forEach((sec) => sec.classList.add("hidden"));
+      document.querySelectorAll(".c-nav-item").forEach(button => button.classList.remove("active"));
+      document.querySelectorAll(`[data-view="${target}"]`).forEach(button => button.classList.add("active"));
+      document.querySelectorAll(".nav-group-wrap").forEach(group => {
+        group.classList.toggle("has-active", !!group.querySelector(`.nav-group-child[data-view="${target}"]`));
+      });
+      document.querySelectorAll(".view-section").forEach(section => section.classList.add("hidden"));
       document.getElementById(target)?.classList.remove("hidden");
+      closeMobileNavPopups();
+      if (target === "view-dashboard" && typeof window.renderMainDashboard === "function") {
+        window.renderMainDashboard();
+      }
     };
 
-    document.querySelectorAll(".c-nav-item").forEach((btn) => {
-      btn.addEventListener("click", () => switchView(btn.dataset.view));
+    document.querySelectorAll(".c-nav-item[data-view]").forEach(button => {
+      button.addEventListener("click", () => window.switchView(button.dataset.view));
     });
   </script>
   <script type="module" src="app.js"></script>
@@ -1206,5 +1407,6 @@
     <button type="button" id="btn-idle-keepalive" class="btn btn-primary">Saya Masih Aktif</button>
   </div>
 </div>
+<div id="dash-tooltip" class="dash-tooltip hidden" role="tooltip"></div>
 </body>
 </html>
