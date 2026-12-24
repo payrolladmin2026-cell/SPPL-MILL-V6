@@ -529,7 +529,7 @@ const SUPER_ADMIN_USER_IDS = ["ADM99"];
 const ACCESS_PERMISSION_GROUPS = [
   { key: "dashboard_detail", title: "Dashboard Perhitungan Detail", permissions: [
     ["dashboard_detail.view", "Melihat Dashboard Perhitungan Detail (Shift, Istirahat 0/2 jam, NPH, BD, Note)"],
-    ["dashboard_detail.export", "Export CSV Dashboard Perhitungan Detail"]
+    ["dashboard_detail.export", "Export Excel Dashboard Perhitungan Detail"]
   ]},
   { key: "rencana", title: "Dashboard ID & Rencana Lembur", permissions: [
     ["rencana.view", "Melihat Dashboard dan daftar Rencana"],
@@ -9810,7 +9810,7 @@ window.renderDashboardDetailTable = function () {
   panel.classList.toggle("hidden", !canView);
   if (!canView) return;
 
-  const btnExport = document.getElementById("btn-dd-export-csv");
+  const btnExport = (document.getElementById("btn-dd-export-excel") || document.getElementById("btn-dd-export-csv"));
   if (btnExport) {
     const canExport = typeof window.canExportDashboardDetail === "function" && window.canExportDashboardDetail();
     btnExport.classList.toggle("hidden", !canExport);
@@ -9914,37 +9914,294 @@ window.renderDashboardDetailTable = function () {
   }).join("");
 };
 
-window.exportDashboardDetailCsv = function () {
+window.exportDashboardDetailExcel = function () {
   if (!(typeof window.canExportDashboardDetail === "function" && window.canExportDashboardDetail())) {
     alert("Akses ditolak. Anda tidak memiliki izin dashboard_detail.export.");
     return;
   }
-  const rows = window._ddLastRowsCalc || [];
-  if (!rows.length) {
+  if (typeof XLSX === "undefined") {
+    alert("Library Excel (SheetJS) belum tersedia. Periksa koneksi internet atau pemuatan library XLSX pada index.html.");
+    return;
+  }
+
+  const allRows = Array.isArray(window._ddLastRowsCalc) ? window._ddLastRowsCalc : [];
+  if (!allRows.length) {
     alert("Tidak ada data untuk diexport.");
     return;
   }
-  const header = ["Tanggal","Mill","Department","Position","EmployeeNo","Nama","Istirahat_Jam","Shift_Normal","Span_Kerja","NPH_Jam","BD_Jam","Olah_Eff","Std_Netto","Lembur_Aktual","Selisih_Netto","Note"];
-  const esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const lines = [header.join(",")];
-  rows.forEach(r => {
-    lines.push([
-      r.Tanggal_Lembur, r.Mill_Code, r.Department, r.Position, r.EmployeeNo,
-      r.Nama_Karyawan || r.EmployeeName || "", r._istJam, r._shiftNormal,
-      r._spanKerja ?? "", r._nphJam, r._bdJam, r._olahEff ?? "", r._stdNetto ?? "",
-      r._lemburAktual, r._selNetto ?? "", r._note
-    ].map(esc).join(","));
+
+  const noteFilter = document.getElementById("dd-filter-note")?.value || "ALL";
+  const rows = allRows.filter(r => {
+    const note = String(r._note || "");
+    if (noteFilter === "ALL") return true;
+    if (noteFilter === "ALERT") return note.startsWith("ALERT") || note.startsWith("HOLD");
+    return note.startsWith(noteFilter);
   });
-  const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `SPPL_Dashboard_Detail_${new Date().toISOString().slice(0,10)}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+
+  if (!rows.length) {
+    alert(`Tidak ada data pada filter status/note "${noteFilter}" untuk diexport.`);
+    return;
+  }
+
+  const getKategori = (note) => {
+    const s = String(note || "").toUpperCase();
+    if (s.startsWith("OK")) return "OK";
+    if (s.startsWith("CEK")) return "CEK";
+    if (s.startsWith("ALERT") || s.startsWith("HOLD")) return "ALERT";
+    if (s.startsWith("INFO")) return "INFO";
+    return "LAINNYA";
+  };
+
+  const toNum = (v) => {
+    if (v === null || v === undefined || v === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? Number(n.toFixed(2)) : null;
+  };
+
+  const dateFrom = document.getElementById("dash-date-from")?.value || "-";
+  const dateTo = document.getElementById("dash-date-to")?.value || "-";
+  const millFilter = document.getElementById("dash-filter-mill")?.value || "ALL";
+  const deptFilter = document.getElementById("dash-filter-dept")?.value || "ALL";
+  const sourceId = typeof dashResolveActiveSource === "function" ? (dashResolveActiveSource() || "-") : "-";
+  const nowStr = new Date().toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
+
+  // ================= SHEET 2: DETAIL VALIDASI =================
+  const headers = [
+    "Tanggal", "Mill", "Department", "Posisi", "Emp No", "Nama Karyawan",
+    "Istirahat (j)", "Shift Normal (j)", "Span Kerja (j)", "NPH (j)",
+    "Breakdown (j)", "Olah Efektif (j)", "Std Netto (j)", "Aktual Lembur (j)",
+    "Selisih Netto (j)", "Kategori", "Note / Status"
+  ];
+
+  const startDataRow = 5;
+  const endDataRow = startDataRow + rows.length - 1;
+  let totalLembur = 0;
+  let totalSelisih = 0;
+  const catCount = { OK: 0, CEK: 0, ALERT: 0, INFO: 0, LAINNYA: 0 };
+
+  const detailData = rows.map(r => {
+    const note = String(r._note || "");
+    const kat = getKategori(note);
+    catCount[kat] = (catCount[kat] || 0) + 1;
+
+    const aktual = toNum(r._lemburAktual) ?? 0;
+    const sel = toNum(r._selNetto);
+    totalLembur += aktual;
+    if (sel !== null) totalSelisih += sel;
+
+    return [
+      String(r.Tanggal_Lembur || "-"),
+      String(r.Mill_Code || "-"),
+      String(r.Department || "-"),
+      String(r.Position || ""),
+      String(r.EmployeeNo || "-"),
+      String(r.Nama_Karyawan || r.EmployeeName || ""),
+      toNum(r._istJam),
+      toNum(r._shiftNormal),
+      toNum(r._spanKerja),
+      toNum(r._nphJam),
+      toNum(r._bdJam),
+      toNum(r._olahEff),
+      toNum(r._stdNetto),
+      aktual,
+      sel,
+      kat,
+      note
+    ];
+  });
+
+  const totalRow = new Array(headers.length).fill("");
+  totalRow[0] = "TOTAL (Filter Excel)";
+  totalRow[5] = `${rows.length} baris`;
+  totalRow[13] = { t: "n", f: `SUBTOTAL(109,N${startDataRow}:N${endDataRow})`, v: Number(totalLembur.toFixed(2)), z: "0.00" };
+  totalRow[14] = { t: "n", f: `SUBTOTAL(109,O${startDataRow}:O${endDataRow})`, v: Number(totalSelisih.toFixed(2)), z: "+0.00;-0.00;0.00" };
+  totalRow[16] = "Kolom G-M tidak dijumlahkan (anti-dobel per hari)";
+
+  const detailAoa = [
+    ["PERHITUNGAN DETAIL JAM LEMBUR & VALIDASI — SPPL MILL"],
+    [`Tanggal: ${dateFrom} s/d ${dateTo} | Mill: ${millFilter} | Dept: ${deptFilter} | Status/Note: ${noteFilter} | Sumber: ${sourceId} | Export: ${nowStr}`],
+    [],
+    headers,
+    ...detailData,
+    totalRow
+  ];
+
+  const wsDetail = XLSX.utils.aoa_to_sheet(detailAoa);
+  wsDetail["!merges"] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: headers.length - 1 } }
+  ];
+  wsDetail["!autofilter"] = { ref: `A4:Q${endDataRow}` };
+  wsDetail["!cols"] = [
+    { wch: 12 }, { wch: 7 }, { wch: 14 }, { wch: 22 }, { wch: 19 }, { wch: 26 },
+    { wch: 11 }, { wch: 13 }, { wch: 12 }, { wch: 9 }, { wch: 12 }, { wch: 13 },
+    { wch: 12 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 28 }
+  ];
+
+  for (let i = 0; i < rows.length; i++) {
+    const excelRowIdx = startDataRow - 1 + i; // 0-based
+    const empCell = wsDetail[XLSX.utils.encode_cell({ r: excelRowIdx, c: 4 })];
+    if (empCell) { empCell.t = "s"; empCell.z = "@"; }
+
+    for (let c = 6; c <= 13; c++) {
+      const cell = wsDetail[XLSX.utils.encode_cell({ r: excelRowIdx, c })];
+      if (cell && cell.t === "n") cell.z = "0.00";
+    }
+    const selCell = wsDetail[XLSX.utils.encode_cell({ r: excelRowIdx, c: 14 })];
+    if (selCell && selCell.t === "n") selCell.z = "+0.00;-0.00;0.00";
+  }
+
+  // ================= SHEET 1: RINGKASAN KPI =================
+  const kpi = typeof window.spplDdRekapKPI === "function"
+    ? window.spplDdRekapKPI(rows)
+    : {
+        totalManHours: totalLembur,
+        totalManDaysHadir: 0,
+        totalManDaysLembur: 0,
+        uniqueHCLembur: 0,
+        avgPerHCLembur: 0,
+        totalTbsKg: 0,
+        throughputTonJam: 0,
+        downtimePct: 0
+      };
+
+  const kpiAoa = [
+    ["RINGKASAN KPI — PERHITUNGAN DETAIL JAM LEMBUR & VALIDASI"],
+    [`Tanggal Export: ${nowStr}`],
+    [],
+    ["PARAMETER FILTER", "NILAI", "KETERANGAN"],
+    ["Rentang Tanggal", `${dateFrom} s/d ${dateTo}`, "Mengikuti filter Dashboard"],
+    ["Mill", millFilter, "ALL = semua mill yang diizinkan"],
+    ["Department", deptFilter, "ALL = semua department"],
+    ["Filter Status / Note", noteFilter, "Mengikuti dropdown pada panel detail"],
+    ["Sumber Data", sourceId, "Sumber aktif Dashboard"],
+    ["Baris Diekspor", rows.length, `Dari total ${allRows.length} baris sebelum filter status/note`],
+    [],
+    ["KPI UTAMA (ANTI-DOBEL)", "NILAI", "SATUAN / CATATAN"]
+  ];
+
+  const rowManHours = kpiAoa.length + 1;
+  kpiAoa.push([
+    "Total Man-Hours",
+    { t: "n", f: `SUM('Detail Validasi'!N${startDataRow}:N${endDataRow})`, v: Number(kpi.totalManHours.toFixed(2)), z: "0.00" },
+    "jam"
+  ]);
+  const rowMdLembur = kpiAoa.length + 1;
+  kpiAoa.push([
+    "Man-Days Lembur (Unik)",
+    { t: "n", v: kpi.totalManDaysLembur, z: "#,##0" },
+    "orang-hari (unik per Tanggal + Emp No)"
+  ]);
+  kpiAoa.push([
+    "Rata-rata / Orang (Man-Day Lembur)",
+    { t: "n", f: `IF(B${rowMdLembur}>0,B${rowManHours}/B${rowMdLembur},0)`, v: Number((kpi.avgPerHCLembur || 0).toFixed(2)), z: "0.00" },
+    "jam/org"
+  ]);
+  kpiAoa.push([
+    "Man-Days Hadir (Unik)",
+    { t: "n", v: kpi.totalManDaysHadir, z: "#,##0" },
+    "orang-hari"
+  ]);
+  kpiAoa.push([
+    "Karyawan Lembur (Unik HC)",
+    { t: "n", v: kpi.uniqueHCLembur, z: "#,##0" },
+    "orang"
+  ]);
+  kpiAoa.push([
+    "TBS Olah (Anti-Dobel)",
+    { t: "n", v: Number((kpi.totalTbsKg / 1000).toFixed(2)), z: "#,##0.00" },
+    "ton (maksimum per Tanggal + Mill)"
+  ]);
+  kpiAoa.push([
+    "Throughput Efektif",
+    { t: "n", v: Number((kpi.throughputTonJam || 0).toFixed(2)), z: "#,##0.00" },
+    "ton/jam olah efektif"
+  ]);
+  kpiAoa.push([
+    "Downtime (NPH + BD)",
+    { t: "n", v: Number(((kpi.downtimePct || 0) / 100).toFixed(4)), z: "0.0%" },
+    "% dari Span Kerja (anti-dobel per Dept/Hari)"
+  ]);
+
+  kpiAoa.push([]);
+  kpiAoa.push(["REKAP STATUS / NOTE", "JUMLAH BARIS", "PORSI (%)"]);
+  const catStartRow = kpiAoa.length + 1;
+  const catList = ["OK", "CEK", "ALERT", "INFO", "LAINNYA"];
+  const catTotalRow = catStartRow + catList.length;
+
+  catList.forEach(kat => {
+    const curRow = kpiAoa.length + 1;
+    kpiAoa.push([
+      kat,
+      { t: "n", f: `COUNTIF('Detail Validasi'!P${startDataRow}:P${endDataRow},"${kat}")`, v: catCount[kat] || 0, z: "#,##0" },
+      { t: "n", f: `IF(B${catTotalRow}>0,B${curRow}/B${catTotalRow},0)`, v: rows.length ? (catCount[kat] || 0) / rows.length : 0, z: "0.0%" }
+    ]);
+  });
+  kpiAoa.push([
+    "TOTAL",
+    { t: "n", f: `SUM(B${catStartRow}:B${catTotalRow - 1})`, v: rows.length, z: "#,##0" },
+    { t: "n", f: `SUM(C${catStartRow}:C${catTotalRow - 1})`, v: 1, z: "0.0%" }
+  ]);
+
+  // Rekap per Mill & Department
+  const groupMap = new Map();
+  rows.forEach(r => {
+    const mill = String(r.Mill_Code || "-");
+    const dept = String(r.Department || "-");
+    const key = `${mill}|${dept}`;
+    if (!groupMap.has(key)) {
+      groupMap.set(key, { mill, dept, baris: 0, mdLembur: new Set(), jam: 0, OK: 0, CEK: 0, ALERT: 0, INFO: 0 });
+    }
+    const g = groupMap.get(key);
+    g.baris += 1;
+    const jam = toNum(r._lemburAktual) ?? 0;
+    g.jam += jam;
+    if (jam > 0) g.mdLembur.add(`${r.Tanggal_Lembur}|${r.EmployeeNo}`);
+    const kat = getKategori(r._note);
+    if (g[kat] !== undefined) g[kat] += 1;
+  });
+
+  const groups = [...groupMap.values()].sort((a, b) => (a.mill + a.dept).localeCompare(b.mill + b.dept));
+  kpiAoa.push([]);
+  kpiAoa.push(["REKAP PER MILL & DEPARTMENT"]);
+  kpiAoa.push(["Mill", "Department", "Jumlah Baris", "Man-Days Lembur", "Total Jam Lembur", "Rata-rata / MD", "OK", "CEK", "ALERT", "INFO"]);
+  groups.forEach(g => {
+    const md = g.mdLembur.size;
+    const avg = md > 0 ? g.jam / md : 0;
+    kpiAoa.push([
+      g.mill,
+      g.dept,
+      { t: "n", v: g.baris, z: "#,##0" },
+      { t: "n", v: md, z: "#,##0" },
+      { t: "n", v: Number(g.jam.toFixed(2)), z: "0.00" },
+      { t: "n", v: Number(avg.toFixed(2)), z: "0.00" },
+      { t: "n", v: g.OK, z: "#,##0" },
+      { t: "n", v: g.CEK, z: "#,##0" },
+      { t: "n", v: g.ALERT, z: "#,##0" },
+      { t: "n", v: g.INFO, z: "#,##0" }
+    ]);
+  });
+
+  const wsKpi = XLSX.utils.aoa_to_sheet(kpiAoa);
+  wsKpi["!merges"] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 9 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 9 } }
+  ];
+  wsKpi["!cols"] = [
+    { wch: 30 }, { wch: 22 }, { wch: 26 }, { wch: 16 }, { wch: 16 },
+    { wch: 15 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 8 }
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, wsKpi, "Ringkasan KPI");
+  XLSX.utils.book_append_sheet(wb, wsDetail, "Detail Validasi");
+
+  const safeTag = (s) => String(s || "ALL").replace(/[^a-zA-Z0-9_-]/g, "");
+  const dateTag = (dateFrom !== "-" && dateTo !== "-") ? `${dateFrom}_sd_${dateTo}` : new Date().toISOString().slice(0, 10);
+  const fileName = `SPPL_Dashboard_Detail_${safeTag(dateTag)}_${safeTag(millFilter)}_${safeTag(deptFilter)}_${safeTag(noteFilter)}.xlsx`;
+  XLSX.writeFile(wb, fileName, { bookType: "xlsx" });
 };
+window.exportDashboardDetailCsv = window.exportDashboardDetailExcel;
 
 // Kaitkan otomatis ke renderMainDashboard tanpa mengubah isi fungsi aslinya
 (function () {
