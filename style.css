@@ -2061,23 +2061,31 @@ input:read-only { background: #f8fafc; color: var(--muted); }
   #modal-rencana .data-table td:nth-child(8) {
     grid-column: 3 !important;
     grid-row: 5 !important;
-    align-items: center !important;
-    justify-content: center !important;
-    padding: 5px 4px !important;
-    border-radius: 7px !important;
-    background: #f1f5f9 !important;
-    text-align: center !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    align-self: start !important;
+    padding: 2px 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    text-align: left !important;
   }
 
   #modal-rencana .data-table td:nth-child(6)::before,
   #modal-rencana .data-table td:nth-child(7)::before,
   #modal-rencana .data-table td:nth-child(8)::before {
     display: block !important;
+    height: 14px !important;
+    line-height: 14px !important;
     margin-bottom: 4px !important;
     color: #64748b !important;
     font-size: 0.62rem !important;
     font-weight: 800 !important;
     letter-spacing: 0.025em !important;
+    text-align: left !important;
+    white-space: nowrap !important;
   }
 
   #modal-rencana .data-table td:nth-child(6)::before { content: "JAM MULAI"; }
@@ -2110,9 +2118,45 @@ input:read-only { background: #f8fafc; color: var(--muted); }
     margin: 0 !important;
   }
 
+  #modal-rencana .data-table td:nth-child(6),
+  #modal-rencana .data-table td:nth-child(7) {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    align-self: start !important;
+    padding: 2px 0 !important;
+  }
+
+  #modal-rencana .data-table td:nth-child(6) input[type="text"],
+  #modal-rencana .data-table td:nth-child(7) input[type="text"] {
+    box-sizing: border-box !important;
+    height: 42px !important;
+    min-height: 42px !important;
+    padding: 0 8px !important;
+    border-radius: 8px !important;
+    text-align: center !important;
+  }
+
   #modal-rencana .data-table td:nth-child(8) strong {
-    font-size: 0.78rem !important;
+    box-sizing: border-box !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: 42px !important;
+    min-height: 42px !important;
+    margin: 0 !important;
+    padding: 0 6px !important;
+    background: #f1f5f9 !important;
+    border: 1px solid var(--border, #cbd5e1) !important;
+    border-radius: 8px !important;
+    font-size: 0.9rem !important;
+    font-weight: 700 !important;
     color: #0f172a !important;
+    font-variant-numeric: tabular-nums;
   }
 
   /* FORM REALISASI: penataan kartu ringkas untuk 7 kolom */
@@ -3391,394 +3435,1451 @@ body {
 .badge-info { background:#dbeafe; color:#1e40af; }
 .badge-muted { background:#f1f5f9; color:#475569; }
 
-
-/* =====================================================================
-   SPPL MILL V7 — MOBILE DOCK + CENTRE ACTION MENU
-   Patch ditambahkan di akhir agar mengungguli aturan mobile lama.
-   ===================================================================== */
-.nav-copy { display:flex; flex-direction:column; min-width:0; line-height:1.12; }
-.nav-title { display:block; font-weight:800; }
-.nav-caption { display:block; margin-top:2px; font-size:.67rem; font-weight:500; color:#64748b; line-height:1.15; }
-.nav-group-wrap { display:flex; align-items:center; }
-.nav-group-trigger { display:none; }
-.nav-group-popup { display:contents; }
-.nav-group-child { display:inline-flex; }
-
-/* Area desktop tetap menampilkan submenu sebagai tab biasa. */
-@media (min-width: 769px) {
-  .nav-group-wrap { display:contents; }
-  .nav-group-trigger { display:none !important; }
-  .nav-group-popup { display:contents; }
-}
-
-/* Tabel perhitungan detail: tiap sel membawa label agar menjadi kartu di HP. */
-#dd-detail-table td[data-label] { vertical-align:top; }
-.realisasi-detail-textarea {
-  display:block;
-  box-sizing:border-box;
-  width:100%;
-  min-width:0;
-  max-width:100%;
-  min-height:78px;
-  padding:9px 10px;
-  border:1px solid #cbd5e1;
-  border-radius:9px;
-  background:#fff;
-  color:#0f172a;
-  font:inherit;
-  font-size:.84rem;
-  line-height:1.45;
-  white-space:pre-wrap;
-  overflow-wrap:anywhere;
-  resize:vertical;
-}
-.realisasi-detail-textarea:focus {
-  outline:0;
-  border-color:#10b981;
-  box-shadow:0 0 0 3px rgba(16,185,129,.13);
-}
-.realisasi-detail-textarea[readonly] { background:#f8fafc; color:#64748b; }
+/* ============================================================================
+   SPPL MILL V7 — MOBILE UX PATCH
+   Fokus: navigasi HP tanpa swipe horizontal, dashboard ringkas, dan tabel kartu.
+   Patch ini hanya mengubah tampilan; tidak mengubah data maupun alur aplikasi.
+   ============================================================================ */
 
 @media (max-width: 768px) {
-  html, body {
-    padding-bottom:calc(96px + env(safe-area-inset-bottom, 0px)) !important;
-    overflow-x:hidden !important;
+  html,
+  body {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
   }
 
-  /* Hilangkan elemen pencarian global. Tombol refresh tetap tersedia di desktop,
-     tetapi tidak mengambil ruang pada header HP. */
-  .global-search-box { display:none !important; }
-  .topbar-actions > button[data-action="refresh-all-system"] { display:none !important; }
+  body {
+    padding-bottom: calc(136px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .app-shell,
+  .main-container,
+  .view-section,
+  #view-dashboard,
+  #view-dashboard > *,
+  .dash-hero,
+  .dash-filter-bar,
+  .dash-kpi-grid,
+  .dash-charts-grid,
+  .dash-chart-card,
+  .dash-table-card {
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .main-container {
+    width: 100%;
+    padding: 10px 12px 18px !important;
+  }
+
+  /* Dock navigasi: semua tab tersusun dalam grid, bukan deretan yang harus digeser. */
+  #nav-menu.topbar-nav-row {
+    position: fixed !important;
+    inset: auto 0 0 0 !important;
+    z-index: 1100 !important;
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    grid-auto-flow: row !important;
+    grid-auto-rows: minmax(54px, auto) !important;
+    align-content: end !important;
+    align-items: stretch !important;
+    justify-items: stretch !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    gap: 4px !important;
+    padding: 7px 8px calc(7px + env(safe-area-inset-bottom, 0px)) !important;
+    overflow: hidden !important;
+    overscroll-behavior: none !important;
+    background: rgba(255, 255, 255, 0.96) !important;
+    border-top: 1px solid rgba(148, 163, 184, 0.34) !important;
+    box-shadow: 0 -8px 28px rgba(15, 23, 42, 0.11) !important;
+    backdrop-filter: blur(20px) saturate(165%) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(165%) !important;
+  }
+
+  #nav-menu .c-nav-item:not(.hidden) {
+    display: flex !important;
+    flex: initial !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    min-height: 54px !important;
+    height: 100% !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 4px !important;
+    margin: 0 !important;
+    padding: 6px 3px !important;
+    border-radius: 11px !important;
+    font-size: 0.63rem !important;
+    line-height: 1.12 !important;
+    text-align: center !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    word-break: normal !important;
+    transform: none !important;
+  }
+
+  #nav-menu .c-nav-item .nav-ico {
+    display: block !important;
+    flex: 0 0 auto !important;
+    margin: 0 !important;
+    font-size: 1.12rem !important;
+    line-height: 1 !important;
+  }
+
+  #nav-menu .c-nav-item::before {
+    display: none !important;
+  }
+
+  #nav-menu .c-nav-item::after {
+    left: 24% !important;
+    right: 24% !important;
+    bottom: 2px !important;
+    height: 2px !important;
+  }
+
+  #btn-open-rencana:not(.hidden) {
+    bottom: calc(132px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  /* Header tetap ringkas dan tidak mendorong lebar halaman. */
   .topbar-upper {
-    display:flex !important;
-    flex-wrap:nowrap !important;
-    align-items:center !important;
-    justify-content:space-between !important;
-    gap:8px !important;
-    min-width:0 !important;
+    min-width: 0;
+    gap: 7px !important;
   }
-  .topbar-actions { gap:6px !important; }
-  .brand-area { min-width:0; }
-  .profile-pill-btn { max-width:150px; }
-  .profile-text strong, .profile-text small { max-width:94px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
-  /* backdrop-filter pada header membuat fixed child terikat ke header.
-     Nonaktifkan hanya di HP agar dock benar-benar fixed terhadap viewport. */
+  .brand-area,
+  .topbar-actions {
+    min-width: 0;
+  }
+
+  .profile-pill-btn {
+    max-width: 42vw;
+    min-width: 0;
+  }
+
+  .profile-text {
+    min-width: 0;
+    max-width: 25vw;
+  }
+
+  .profile-text strong,
+  .profile-text small {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Dashboard hero: judul, cakupan, dan tombol turun secara rapi. */
+  #view-dashboard .dash-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 15px !important;
+    border-radius: 16px;
+  }
+
+  #view-dashboard .dash-hero-copy,
+  #view-dashboard .dash-hero-actions {
+    width: 100%;
+    min-width: 0;
+  }
+
+  #view-dashboard .dash-hero-copy h2 {
+    font-size: 1.16rem;
+    line-height: 1.28;
+    overflow-wrap: anywhere;
+  }
+
+  #view-dashboard .dash-hero-copy p {
+    font-size: 0.81rem;
+    line-height: 1.45;
+  }
+
+  #view-dashboard .dash-hero-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  #view-dashboard .dash-scope-pill,
+  #view-dashboard .dash-refresh-btn {
+    width: 100%;
+    justify-content: center;
+    text-align: center;
+  }
+
+  /* Filter dashboard dibuat dua kolom agar tidak menjadi daftar input yang panjang. */
+  #view-dashboard .dash-filter-bar {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 11px !important;
+    padding: 12px !important;
+  }
+
+  #view-dashboard .dash-quick-pills {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+    width: 100%;
+  }
+
+  #view-dashboard .dash-pill {
+    width: 100%;
+    min-width: 0;
+    min-height: 38px;
+    padding: 7px 5px;
+    font-size: 0.72rem;
+    white-space: normal;
+  }
+
+  #view-dashboard .dash-filter-inputs {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  #view-dashboard .dash-filter-inputs input,
+  #view-dashboard .dash-filter-inputs select,
+  #view-dashboard .dash-filter-inputs .btn {
+    display: block;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100%;
+    min-height: 42px;
+    flex: initial !important;
+    font-size: 0.82rem;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  /* KPI tetap dua kolom pada HP sehingga dashboard lebih padat dan mudah dipindai. */
+  #view-dashboard .dash-kpi-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 9px !important;
+  }
+
+  #view-dashboard .dash-kpi-card {
+    min-width: 0;
+    padding: 13px 12px 12px;
+    border-radius: 14px;
+  }
+
+  #view-dashboard .dash-kpi-label {
+    font-size: 0.66rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  #view-dashboard .dash-kpi-value {
+    font-size: clamp(1.05rem, 5vw, 1.28rem);
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+
+  #view-dashboard .dash-kpi-meta {
+    font-size: 0.68rem;
+    line-height: 1.35;
+  }
+
+  /* Grafik turun menjadi satu kolom dan tidak memperlebar layar. */
+  #view-dashboard .dash-charts-grid {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 11px !important;
+  }
+
+  #view-dashboard .dash-chart-card,
+  #view-dashboard .dash-table-card {
+    width: 100%;
+    min-width: 0;
+    padding: 13px !important;
+    border-radius: 15px;
+  }
+
+  #view-dashboard .dash-card-head {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 9px;
+  }
+
+  #view-dashboard .dash-card-head > div {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  #view-dashboard .dash-card-head h3 {
+    font-size: 0.94rem;
+    line-height: 1.3;
+  }
+
+  #view-dashboard .dash-card-head small {
+    display: block;
+    font-size: 0.72rem;
+    line-height: 1.4;
+  }
+
+  #view-dashboard .dash-metric-pills {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    max-width: 100%;
+    gap: 5px;
+    padding: 4px;
+    border-radius: 12px;
+  }
+
+  #view-dashboard .dash-metric-btn {
+    flex: 1 1 30%;
+    min-width: 0;
+    padding: 8px 5px;
+    font-size: 0.69rem;
+    white-space: normal;
+  }
+
+  #view-dashboard .dash-svg-wrap {
+    width: 100%;
+    min-width: 0;
+    min-height: 210px;
+    overflow: hidden;
+  }
+
+  #view-dashboard .dash-svg-chart {
+    display: block;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+  }
+
+  #view-dashboard .dash-side-body,
+  #view-dashboard .dash-dept-bar-row {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* Tabel ringkasan dashboard berubah menjadi kartu; tidak perlu swipe kiri-kanan. */
+  #view-dashboard .dash-table-card .table-responsive {
+    width: 100%;
+    max-width: 100%;
+    overflow: visible !important;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  #view-dashboard .dash-summary-table {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    border: 0 !important;
+  }
+
+  #view-dashboard .dash-summary-table thead {
+    display: none !important;
+  }
+
+  #view-dashboard .dash-summary-table tbody {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+    width: 100%;
+  }
+
+  #view-dashboard .dash-summary-table tbody tr {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 10px;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 8px 10px;
+    border: 1px solid rgba(148, 163, 184, 0.30);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.94);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.045);
+  }
+
+  #view-dashboard .dash-summary-table tbody td {
+    display: flex !important;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    min-width: 0;
+    padding: 8px 2px !important;
+    border: 0 !important;
+    border-bottom: 1px solid rgba(226, 232, 240, 0.8) !important;
+    text-align: left !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    font-size: 0.76rem;
+    line-height: 1.35;
+  }
+
+  #view-dashboard .dash-summary-table tbody td::before {
+    display: block;
+    margin-bottom: 3px;
+    color: #64748b;
+    font-size: 0.61rem;
+    font-weight: 800;
+    letter-spacing: 0.045em;
+    line-height: 1.2;
+    text-transform: uppercase;
+  }
+
+  #view-dashboard .dash-summary-table tbody td:nth-child(1)::before { content: "Tanggal"; }
+  #view-dashboard .dash-summary-table tbody td:nth-child(2)::before { content: "Department"; }
+  #view-dashboard .dash-summary-table tbody td:nth-child(3)::before { content: "Personil / Baris"; }
+  #view-dashboard .dash-summary-table tbody td:nth-child(4)::before { content: "Jam Rencana"; }
+  #view-dashboard .dash-summary-table tbody td:nth-child(5)::before { content: "Jam Realisasi"; }
+  #view-dashboard .dash-summary-table tbody td:nth-child(6)::before { content: "Selisih"; }
+  #view-dashboard .dash-summary-table tbody td:nth-child(7)::before { content: "Olah TBS (kg)"; }
+
+  #view-dashboard .dash-summary-table tbody td[colspan] {
+    grid-column: 1 / -1;
+    align-items: center;
+    border: 0 !important;
+    text-align: center !important;
+  }
+
+  #view-dashboard .dash-summary-table tbody td[colspan]::before {
+    content: none;
+  }
+
+  #view-dashboard .dash-summary-table tbody td:nth-last-child(-n + 2) {
+    border-bottom: 0 !important;
+  }
+}
+
+@media (max-width: 380px) {
+  #nav-menu .c-nav-item:not(.hidden) {
+    font-size: 0.59rem !important;
+    padding-left: 2px !important;
+    padding-right: 2px !important;
+  }
+
+  #view-dashboard .dash-kpi-card {
+    padding: 11px 10px;
+  }
+
+  #view-dashboard .dash-filter-inputs {
+    gap: 6px;
+  }
+}
+
+/* SPPL MILL V7 — FINAL MOBILE BOTTOM NAV FIX */
+/* On mobile, backdrop-filter on .top-navbar creates a containing block for
+   fixed descendants. Disable that effect so #nav-menu is fixed to the screen. */
+.nav-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1.12;
+}
+
+.nav-title {
+  display: block;
+  font-size: 0.79rem;
+  font-weight: 750;
+  line-height: 1.15;
+}
+
+.nav-caption {
+  display: block;
+  color: #64748b;
+  font-size: 0.62rem;
+  font-weight: 500;
+  line-height: 1.15;
+}
+
+@media (max-width: 768px) {
   .top-navbar {
-    position:relative !important;
-    top:auto !important;
-    z-index:1000 !important;
-    transform:none !important;
-    filter:none !important;
-    backdrop-filter:none !important;
-    -webkit-backdrop-filter:none !important;
-    contain:none !important;
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 900 !important;
+    transform: none !important;
+    filter: none !important;
+    contain: none !important;
+    will-change: auto !important;
+    background: rgba(255, 255, 255, 0.97) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  body {
+    padding-bottom: calc(158px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
   #nav-menu.topbar-nav-row {
-    position:fixed !important;
-    left:0 !important;
-    right:0 !important;
-    bottom:0 !important;
-    top:auto !important;
-    z-index:1500 !important;
+    position: fixed !important;
+    top: auto !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    inset: auto 0 0 0 !important;
+    z-index: 990 !important;
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    grid-auto-flow: row !important;
+    grid-auto-rows: minmax(68px, auto) !important;
+    align-content: end !important;
+    align-items: stretch !important;
+    justify-items: stretch !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 7px 8px calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+    gap: 5px !important;
+    overflow: hidden !important;
+    overscroll-behavior: none !important;
+    box-sizing: border-box !important;
+    background: rgba(255, 255, 255, 0.97) !important;
+    border-top: 1px solid rgba(148, 163, 184, 0.38) !important;
+    box-shadow: 0 -8px 28px rgba(15, 23, 42, 0.12) !important;
+    backdrop-filter: blur(18px) saturate(160%) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+  }
+
+  #nav-menu .c-nav-item:not(.hidden) {
+    position: relative !important;
+    display: flex !important;
+    flex: initial !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    min-height: 68px !important;
+    height: 100% !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 4px !important;
+    margin: 0 !important;
+    padding: 6px 3px !important;
+    border-radius: 11px !important;
+    font-size: 0.64rem !important;
+    line-height: 1.1 !important;
+    text-align: center !important;
+    white-space: normal !important;
+    overflow: hidden !important;
+    overflow-wrap: anywhere !important;
+    transform: none !important;
+  }
+
+  #nav-menu .c-nav-item .nav-ico {
+    display: block !important;
+    flex: 0 0 auto !important;
+    margin: 0 !important;
+    font-size: 1.12rem !important;
+    line-height: 1 !important;
+  }
+
+  #nav-menu .c-nav-item .nav-copy {
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    gap: 2px !important;
+  }
+
+  #nav-menu .c-nav-item .nav-title {
+    width: 100%;
+    color: #1e293b;
+    font-size: 0.64rem !important;
+    font-weight: 800 !important;
+    line-height: 1.08 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  #nav-menu .c-nav-item .nav-caption {
+    width: 100%;
+    color: #64748b !important;
+    font-size: 0.54rem !important;
+    font-weight: 500 !important;
+    line-height: 1.05 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  #nav-menu .c-nav-item.active .nav-caption {
+    color: #047857 !important;
+  }
+
+  #nav-menu .c-nav-item::before {
+    display: none !important;
+  }
+
+  #nav-menu .c-nav-item::after {
+    left: 25% !important;
+    right: 25% !important;
+    bottom: 2px !important;
+    height: 2px !important;
+  }
+
+  #nav-menu .notif-dot-inline {
+    position: absolute !important;
+    top: 3px !important;
+    right: 8px !important;
+    margin: 0 !important;
+  }
+
+  #btn-open-rencana:not(.hidden) {
+    bottom: calc(158px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+@media (max-width: 380px) {
+  #nav-menu.topbar-nav-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 3px !important;
+    padding-right: 5px !important;
+    padding-left: 5px !important;
+  }
+
+  #nav-menu .c-nav-item .nav-title {
+    font-size: 0.59rem !important;
+  }
+
+  #nav-menu .c-nav-item .nav-caption {
+    font-size: 0.50rem !important;
+  }
+}
+/* =====================================================================
+   SPPL MILL — PERBAIKAN DETAIL PEKERJAAN & SUSUNAN JAM PADA MOBILE
+   Tempel di bagian paling bawah style.css agar menimpa aturan lama.
+   ===================================================================== */
+
+/* Ringkasan operasional approval: jam dipisah menjadi kartu informatif. */
+.op-summary-panel {
+  width: 100%;
+  min-width: 0;
+  margin: 0 0 12px;
+  padding: 11px;
+  background: #f1f5f9;
+  border: 1px solid #dbe3ee;
+  border-radius: 12px;
+}
+.op-summary-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #0f172a;
+}
+.op-summary-head > strong {
+  font-size: .88rem;
+  line-height: 1.35;
+}
+.op-summary-head > label {
+  max-width: 100%;
+  white-space: normal;
+}
+.op-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.op-summary-item {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid #dbe3ee;
+  border-radius: 9px;
+  background: #fff;
+}
+.op-summary-label {
+  color: #64748b;
+  font-size: .62rem;
+  font-weight: 800;
+  letter-spacing: .035em;
+  line-height: 1.3;
+}
+.op-summary-value {
+  color: #0f172a;
+  font-size: .88rem;
+  font-weight: 800;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.op-summary-meta {
+  color: #64748b;
+  font-size: .68rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* Sel Detail Pekerjaan pada Form Realisasi wajib mengambil lebar penuh kartu. */
+#modal-realisasi .data-table td.realisasi-detail-cell {
+  min-width: 240px;
+  vertical-align: top;
+}
+#modal-realisasi .data-table td.realisasi-detail-cell .realisasi-detail-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Label dan input waktu approval dibuat seragam. */
+#modal-detail .data-table td.approval-time-cell {
+  vertical-align: top;
+}
+#modal-detail .data-table td.approval-time-cell .approval-time-input {
+  box-sizing: border-box;
+  width: 76px;
+  min-width: 76px;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 6px 5px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: #0f172a;
+  text-align: center;
+  font-size: .9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+#modal-detail .data-table td.approval-time-cell .approval-time-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+#modal-detail .data-table td.approval-total-cell {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+#modal-detail .data-table td.approval-detail-cell .detail-edit-desc-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 40px;
+}
+#modal-detail .data-table td.approval-detail-cell .approval-detail-text {
+  display: block;
+  width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+@media (max-width: 768px) {
+  /* Realisasi memiliki 8 kolom; Additional dan Detail masing-masing satu baris penuh. */
+  #modal-realisasi .data-table tr {
+    grid-template-rows: auto auto auto auto auto auto !important;
+  }
+  #modal-realisasi .data-table td:nth-child(7) {
+    grid-column: 1 / 4 !important;
+    grid-row: 5 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    padding-top: 7px !important;
+    border-top: 1px dashed #e2e8f0 !important;
+  }
+  #modal-realisasi .data-table td:nth-child(7)::before {
+    content: "ADDITIONAL LEMBUR" !important;
+    display: block !important;
+    margin-bottom: 5px !important;
+    color: #64748b !important;
+    font-size: .65rem !important;
+    font-weight: 800 !important;
+    letter-spacing: .035em !important;
+  }
+  #modal-realisasi .data-table td:nth-child(8),
+  #modal-realisasi .data-table td.realisasi-detail-cell {
+    grid-column: 1 / 4 !important;
+    grid-row: 6 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    padding-top: 8px !important;
+    border-top: 1px dashed #e2e8f0 !important;
+    align-items: stretch !important;
+  }
+  #modal-realisasi .data-table td:nth-child(8)::before,
+  #modal-realisasi .data-table td.realisasi-detail-cell::before {
+    content: "DETAIL PEKERJAAN" !important;
+    display: block !important;
+    margin-bottom: 5px !important;
+    color: #64748b !important;
+    font-size: .65rem !important;
+    font-weight: 800 !important;
+    letter-spacing: .035em !important;
+  }
+  #modal-realisasi .data-table td.realisasi-detail-cell .realisasi-detail-input {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    min-height: 42px !important;
+  }
+  #modal-realisasi .data-table td:nth-child(4) input,
+  #modal-realisasi .data-table td:nth-child(5) input {
+    box-sizing: border-box !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    text-align: center !important;
+    font-variant-numeric: tabular-nums;
+  }
+  #modal-realisasi .additional-overtime-fields {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  /* Jam di modal Approval tersusun sebagai dua waktu + satu total yang seimbang. */
+  #modal-detail .data-table td.approval-time-cell {
+    min-width: 0 !important;
+    width: 100% !important;
+    align-items: stretch !important;
+  }
+  #modal-detail .data-table td.approval-time-cell .approval-time-input,
+  #modal-detail .data-table td.approval-time-cell .approval-time-value {
+    box-sizing: border-box !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    min-height: 39px !important;
+    padding: 6px 3px !important;
+    text-align: center !important;
+    font-variant-numeric: tabular-nums;
+  }
+  #modal-detail .data-table td.approval-total-cell {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    border-radius: 8px !important;
+    background: #f1f5f9 !important;
+    text-align: center !important;
+  }
+  #modal-detail .data-table td.approval-detail-cell .detail-edit-desc-input {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+
+  /* Operasional menjadi kartu dua kolom, agar jam dan total tidak saling menempel. */
+  .op-summary-panel {
+    padding: 10px !important;
+  }
+  .op-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .op-summary-item {
+    padding: 8px;
+  }
+  .op-summary-label { font-size: .59rem; }
+  .op-summary-value { font-size: .82rem; }
+  .op-summary-meta { font-size: .64rem; }
+}
+
+@media (max-width: 360px) {
+  .op-summary-grid { grid-template-columns: 1fr; }
+}
+
+
+/* =====================================================================
+   SPPL MILL V7 — ACCESS-AWARE FIVE-POSITION MOBILE DOCK
+   Dashboard/Admin pages and their existing permission panels are retained.
+   ===================================================================== */
+.nav-copy { display:flex; flex-direction:column; min-width:0; line-height:1.12; }
+.nav-title { display:block; font-weight:800; }
+.nav-caption { display:block; margin-top:2px; color:#64748b; font-size:.65rem; line-height:1.15; }
+.nav-group-wrap { display:contents; }
+.nav-group-trigger { display:none; }
+.nav-group-popup { display:contents; }
+.nav-group-child { display:inline-flex; }
+.nav-mobile-only { display:none !important; }
+
+/* Desktop tetap memakai tab individual seperti sebelumnya. */
+@media (min-width:769px) {
+  #nav-menu .nav-group-wrap { display:contents; }
+  #nav-menu .nav-group-trigger { display:none !important; }
+  #nav-menu .nav-group-popup { display:contents; }
+  #nav-monitor-sessions { display:none !important; }
+}
+
+#admin-session-monitor-panel { scroll-margin-top:18px; scroll-margin-bottom:130px; }
+.realisasi-detail-textarea {
+  display:block; box-sizing:border-box; width:100%; min-width:0; max-width:100%;
+  min-height:78px; padding:9px 10px; border:1px solid #cbd5e1; border-radius:9px;
+  background:#fff; color:#0f172a; font:inherit; font-size:.84rem; line-height:1.45;
+  white-space:pre-wrap; overflow-wrap:anywhere; resize:vertical;
+}
+.realisasi-detail-textarea:focus { outline:0; border-color:#10b981; box-shadow:0 0 0 3px rgba(16,185,129,.13); }
+.realisasi-detail-textarea[readonly] { background:#f8fafc; color:#64748b; }
+#dd-detail-table td[data-label] { vertical-align:top; }
+
+@media (max-width:768px) {
+  html, body { width:100%; max-width:100%; overflow-x:clip !important; }
+  body { padding-bottom:calc(102px + env(safe-area-inset-bottom, 0px)) !important; }
+  .app-shell, .main-container, .view-section { min-width:0 !important; max-width:100% !important; }
+  .main-container { padding-bottom:calc(28px + env(safe-area-inset-bottom, 0px)) !important; }
+
+  /* Header tanpa global search; fixed dock tidak boleh terkurung backdrop-filter header. */
+  .global-search-box { display:none !important; }
+  .topbar-actions > button[data-action="refresh-all-system"] { display:none !important; }
+  .top-navbar {
+    position:relative !important; top:auto !important; z-index:900 !important;
+    transform:none !important; filter:none !important; contain:none !important;
+    will-change:auto !important; backdrop-filter:none !important; -webkit-backdrop-filter:none !important;
+  }
+  .topbar-upper { display:flex !important; flex-wrap:nowrap !important; gap:7px !important; min-width:0 !important; }
+  .brand-area, .topbar-actions { min-width:0 !important; }
+  .topbar-actions { gap:6px !important; }
+  .profile-pill-btn { max-width:45vw !important; min-width:0 !important; }
+  .profile-text { min-width:0 !important; max-width:25vw !important; }
+  .profile-text strong, .profile-text small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+  /* Lima posisi untuk akun dengan akses lengkap. Jika akses dikurangi, jumlah kolom ikut menyesuaikan. */
+  #nav-menu.topbar-nav-row {
+    position:fixed !important; top:auto !important; right:0 !important; bottom:0 !important; left:0 !important;
+    inset:auto 0 0 0 !important; z-index:1500 !important;
     display:grid !important;
-    grid-template-columns:repeat(auto-fit,minmax(64px,1fr)) !important;
-    align-items:stretch !important;
-    justify-content:stretch !important;
-    gap:4px !important;
-    width:100% !important;
-    max-width:none !important;
-    min-height:78px !important;
-    height:auto !important;
-    margin:0 !important;
-    padding:7px 8px calc(7px + env(safe-area-inset-bottom, 0px)) !important;
-    overflow:visible !important;
-    background:rgba(255,255,255,.94) !important;
-    border-top:1px solid rgba(148,163,184,.35) !important;
-    box-shadow:0 -10px 32px rgba(15,23,42,.12) !important;
-    backdrop-filter:blur(22px) saturate(170%) !important;
-    -webkit-backdrop-filter:blur(22px) saturate(170%) !important;
+    grid-template-columns:repeat(var(--nav-visible-count, 5), minmax(0,1fr)) !important;
+    grid-auto-flow:column !important; grid-auto-columns:minmax(0,1fr) !important;
+    align-items:stretch !important; justify-items:stretch !important;
+    width:100% !important; max-width:100% !important; height:auto !important; min-height:78px !important;
+    margin:0 !important; padding:7px 6px calc(7px + env(safe-area-inset-bottom, 0px)) !important;
+    gap:4px !important; overflow:visible !important; overscroll-behavior:none !important;
+    box-sizing:border-box !important;
+    background:rgba(255,255,255,.96) !important;
+    border-top:1px solid rgba(148,163,184,.36) !important;
+    box-shadow:0 -10px 30px rgba(15,23,42,.13) !important;
+    backdrop-filter:blur(20px) saturate(165%) !important;
+    -webkit-backdrop-filter:blur(20px) saturate(165%) !important;
     border-radius:18px 18px 0 0 !important;
   }
-
+  #nav-menu.nav-empty { display:none !important; }
   #nav-menu > .c-nav-item:not(.hidden),
   #nav-menu > .nav-group-wrap:not(.hidden) {
-    min-width:0 !important;
-    width:100% !important;
-    display:flex !important;
-    flex-direction:column !important;
-    align-items:center !important;
-    justify-content:center !important;
+    display:flex !important; position:relative !important; align-items:stretch !important;
+    justify-content:center !important; min-width:0 !important; width:100% !important; overflow:visible !important;
   }
-
   #nav-menu > .c-nav-item:not(.hidden) {
-    min-height:64px !important;
-    height:auto !important;
-    padding:5px 3px !important;
-    border-radius:14px !important;
-    background:transparent !important;
-    border:1px solid transparent !important;
-    box-shadow:none !important;
-    color:#475569 !important;
-    white-space:normal !important;
-    text-align:center !important;
-    gap:3px !important;
-    overflow:visible !important;
+    flex-direction:column !important; gap:3px !important; min-height:68px !important; height:auto !important;
+    margin:0 !important; padding:5px 2px !important; border:1px solid transparent !important;
+    border-radius:13px !important; background:transparent !important; box-shadow:none !important;
+    color:#334155 !important; font-size:.63rem !important; line-height:1.08 !important;
+    white-space:normal !important; text-align:center !important; overflow:visible !important;
   }
   #nav-menu > .c-nav-item.active {
-    background:linear-gradient(145deg,rgba(16,185,129,.13),rgba(249,115,22,.10)) !important;
-    border-color:rgba(16,185,129,.35) !important;
-    color:#065f46 !important;
+    background:linear-gradient(145deg,rgba(16,185,129,.14),rgba(255,255,255,.92),rgba(249,115,22,.09)) !important;
+    border-color:rgba(16,185,129,.32) !important; color:#065f46 !important;
   }
-  #nav-menu > .c-nav-item .nav-ico { font-size:1.18rem !important; line-height:1 !important; }
-  #nav-menu .nav-title { font-size:.68rem !important; }
-  #nav-menu .nav-caption { font-size:.57rem !important; }
+  #nav-menu .c-nav-item .nav-ico { display:block !important; margin:0 !important; font-size:1.12rem !important; line-height:1 !important; }
+  #nav-menu .c-nav-item .nav-copy { display:flex !important; align-items:center !important; justify-content:center !important; width:100% !important; gap:2px !important; }
+  #nav-menu .c-nav-item .nav-title { width:100%; color:#1e293b; font-size:.64rem !important; font-weight:800 !important; line-height:1.08 !important; white-space:nowrap !important; overflow:hidden !important; text-overflow:ellipsis !important; }
+  #nav-menu .c-nav-item .nav-caption { width:100%; color:#64748b !important; font-size:.52rem !important; font-weight:500 !important; line-height:1.05 !important; white-space:nowrap !important; overflow:hidden !important; text-overflow:ellipsis !important; }
   #nav-menu .c-nav-item::before { display:none !important; }
-  #nav-menu .c-nav-item::after { left:26% !important; right:26% !important; height:2px !important; }
+  #nav-menu .c-nav-item::after { left:24% !important; right:24% !important; bottom:2px !important; height:2px !important; }
+  #nav-menu .notif-dot-inline { position:absolute !important; top:2px !important; right:5px !important; margin:0 !important; }
 
-  #nav-menu .nav-group-wrap {
-    position:relative !important;
-    min-width:0 !important;
-    overflow:visible !important;
-  }
+  /* Group wrapper is a grid item. Operasional is the central floating action. */
+  #nav-menu .nav-group-wrap { display:flex !important; position:relative !important; min-width:0 !important; align-items:stretch !important; overflow:visible !important; }
   #nav-menu .nav-group-trigger {
-    display:flex !important;
-    flex:1 1 auto !important;
-    flex-direction:column !important;
-    align-items:center !important;
-    justify-content:center !important;
-    gap:3px !important;
-    width:100% !important;
-    min-width:0 !important;
-    min-height:64px !important;
-    padding:4px 2px !important;
-    border:1px solid transparent !important;
-    border-radius:14px !important;
-    background:transparent !important;
-    color:#334155 !important;
-    cursor:pointer !important;
-    font:inherit !important;
-    box-shadow:none !important;
+    display:flex !important; flex:1 1 auto !important; flex-direction:column !important;
+    align-items:center !important; justify-content:center !important; gap:3px !important;
+    width:100% !important; min-width:0 !important; min-height:68px !important;
+    padding:4px 2px !important; border:1px solid transparent !important; border-radius:13px !important;
+    background:transparent !important; color:#334155 !important; cursor:pointer !important;
+    font:inherit !important; box-shadow:none !important;
   }
   #nav-menu .nav-group-trigger .nav-ico {
-    width:35px !important;
-    height:35px !important;
-    display:flex !important;
-    align-items:center !important;
-    justify-content:center !important;
-    border-radius:50% !important;
-    color:#fff !important;
-    font-size:1.28rem !important;
-    background:linear-gradient(140deg,#10b981,#059669 55%,#f97316) !important;
-    box-shadow:0 7px 18px rgba(16,185,129,.25),0 3px 10px rgba(249,115,22,.16) !important;
+    display:flex !important; align-items:center !important; justify-content:center !important;
+    width:34px !important; height:34px !important; border-radius:50% !important;
+    background:linear-gradient(145deg,#10b981,#059669) !important; color:#fff !important;
+    font-size:1.2rem !important; box-shadow:0 6px 17px rgba(16,185,129,.25) !important;
   }
-  #nav-menu .nav-operasional-trigger .nav-ico { font-size:1.45rem !important; }
+  #nav-menu .nav-operasional-trigger { transform:translateY(-7px) !important; }
+  #nav-menu .nav-operasional-trigger .nav-ico {
+    width:46px !important; height:46px !important; margin-top:-4px !important;
+    background:linear-gradient(145deg,#10b981,#059669 65%,#f97316) !important;
+    font-size:1.65rem !important; box-shadow:0 8px 22px rgba(16,185,129,.32),0 3px 12px rgba(249,115,22,.15) !important;
+  }
   #nav-menu .nav-group-wrap.has-active .nav-group-trigger {
-    background:rgba(16,185,129,.09) !important;
-    border-color:rgba(16,185,129,.30) !important;
+    background:rgba(16,185,129,.09) !important; border-color:rgba(16,185,129,.28) !important;
   }
-  #nav-menu .nav-group-trigger .nav-copy { align-items:center; text-align:center; }
-  #nav-menu .nav-group-trigger .nav-title { font-size:.66rem !important; }
-  #nav-menu .nav-group-trigger .nav-caption { font-size:.55rem !important; }
+  #nav-group-lainnya .nav-group-popup {
+    left:auto !important; right:-2px !important;
+    transform:translateY(12px) scale(.88) !important;
+    transform-origin:100% 100% !important;
+  }
+  #nav-group-lainnya.open .nav-group-popup {
+    transform:translateY(0) scale(1) !important;
+  }
+  #nav-menu .nav-group-trigger .nav-copy { align-items:center !important; text-align:center !important; }
+  #nav-menu .nav-group-trigger .nav-title { font-size:.63rem !important; }
+  #nav-menu .nav-group-trigger .nav-caption { font-size:.51rem !important; }
 
-  /* Radial-style popup: pilihan Rencana/Realisasi dan menu Lainnya tampil sebagai tombol bulat. */
+  /* Popups are floating circular choices. They open only after tapping a group trigger. */
   #nav-menu .nav-group-popup {
-    position:absolute !important;
-    left:50% !important;
-    right:auto !important;
-    bottom:calc(100% + 14px) !important;
-    z-index:1600 !important;
-    display:flex !important;
-    flex-direction:row !important;
-    align-items:center !important;
-    justify-content:center !important;
-    gap:9px !important;
-    width:max-content !important;
-    max-width:calc(100vw - 18px) !important;
-    padding:10px !important;
-    border:1px solid rgba(255,255,255,.9) !important;
-    border-radius:22px !important;
-    background:rgba(255,255,255,.94) !important;
-    box-shadow:0 14px 38px rgba(15,23,42,.18),0 0 0 1px rgba(16,185,129,.10) !important;
-    backdrop-filter:blur(20px) saturate(170%) !important;
-    -webkit-backdrop-filter:blur(20px) saturate(170%) !important;
-    opacity:0 !important;
-    visibility:hidden !important;
-    pointer-events:none !important;
-    transform:translate(-50%,12px) scale(.86) !important;
-    transform-origin:50% 100% !important;
+    position:absolute !important; left:50% !important; right:auto !important; bottom:calc(100% + 12px) !important;
+    z-index:1600 !important; display:flex !important; flex-direction:row !important;
+    align-items:center !important; justify-content:center !important; flex-wrap:nowrap !important;
+    gap:7px !important; width:max-content !important; max-width:calc(100vw - 16px) !important;
+    padding:9px !important; border:1px solid rgba(255,255,255,.96) !important; border-radius:22px !important;
+    background:rgba(255,255,255,.96) !important; box-shadow:0 14px 38px rgba(15,23,42,.19),0 0 0 1px rgba(16,185,129,.10) !important;
+    backdrop-filter:blur(20px) saturate(170%) !important; -webkit-backdrop-filter:blur(20px) saturate(170%) !important;
+    opacity:0 !important; visibility:hidden !important; pointer-events:none !important;
+    transform:translate(-50%,12px) scale(.88) !important; transform-origin:50% 100% !important;
     transition:opacity .18s ease,transform .18s ease,visibility .18s ease !important;
   }
   #nav-menu .nav-group-wrap.open .nav-group-popup {
-    opacity:1 !important;
-    visibility:visible !important;
-    pointer-events:auto !important;
+    opacity:1 !important; visibility:visible !important; pointer-events:auto !important;
     transform:translate(-50%,0) scale(1) !important;
   }
   #nav-menu .nav-group-child:not(.hidden) {
-    display:flex !important;
-    flex:0 0 78px !important;
-    width:78px !important;
-    min-width:78px !important;
-    max-width:78px !important;
-    height:78px !important;
-    min-height:78px !important;
-    flex-direction:column !important;
-    align-items:center !important;
-    justify-content:center !important;
-    gap:4px !important;
-    padding:7px 4px !important;
-    border-radius:50% !important;
+    display:flex !important; flex:0 0 72px !important; width:72px !important; min-width:72px !important;
+    max-width:72px !important; height:72px !important; min-height:72px !important;
+    flex-direction:column !important; align-items:center !important; justify-content:center !important;
+    gap:4px !important; padding:6px 3px !important; border-radius:50% !important;
     border:1px solid rgba(16,185,129,.22) !important;
-    background:linear-gradient(145deg,#fff,#ecfdf5) !important;
-    color:#0f172a !important;
-    box-shadow:0 5px 16px rgba(15,23,42,.09),inset 0 1px 0 #fff !important;
-    text-align:center !important;
-    white-space:normal !important;
-    overflow:hidden !important;
+    background:linear-gradient(145deg,#fff,#ecfdf5) !important; color:#0f172a !important;
+    box-shadow:0 5px 16px rgba(15,23,42,.10),inset 0 1px 0 #fff !important;
+    text-align:center !important; white-space:normal !important; overflow:hidden !important;
   }
-  #nav-menu .nav-group-child .nav-ico { font-size:1.35rem !important; line-height:1 !important; }
+  #nav-menu .nav-group-child .nav-ico { font-size:1.3rem !important; line-height:1 !important; }
   #nav-menu .nav-group-child .nav-copy { align-items:center !important; text-align:center !important; }
-  #nav-menu .nav-group-child .nav-title { font-size:.65rem !important; line-height:1.1 !important; }
+  #nav-menu .nav-group-child .nav-title { font-size:.64rem !important; line-height:1.08 !important; white-space:normal !important; }
   #nav-menu .nav-group-child .nav-caption { display:none !important; }
-  #nav-menu .nav-group-child::before,
-  #nav-menu .nav-group-child::after { display:none !important; }
+  #nav-menu .nav-group-child::before, #nav-menu .nav-group-child::after { display:none !important; }
 
-  /* Ruang aman untuk konten agar tidak tertutup dock. */
-  .main-container { padding-bottom:calc(24px + env(safe-area-inset-bottom, 0px)) !important; }
+  /* Admin panels stay in the view; bottom safe area prevents the dock covering the last panel. */
+  #view-admin { padding-bottom:calc(32px + env(safe-area-inset-bottom, 0px)) !important; }
+  #admin-session-monitor-panel { scroll-margin-top:14px !important; scroll-margin-bottom:calc(110px + env(safe-area-inset-bottom, 0px)) !important; }
 
-  /* Realisasi mobile: delapan kolom ditata lengkap; kolom ke-8 adalah detail pekerjaan. */
-  #modal-realisasi .table-responsive {
-    width:100% !important;
-    max-width:100% !important;
-    overflow-x:hidden !important;
-  }
+  /* Realisasi table: column 7 remains Additional; column 8 (true Detail) spans full width. */
+  #modal-realisasi .table-responsive { width:100% !important; max-width:100% !important; overflow-x:hidden !important; }
   #modal-realisasi .data-table { width:100% !important; min-width:0 !important; }
   #modal-realisasi .data-table tr {
-    grid-template-columns:repeat(3,minmax(0,1fr)) !important;
-    grid-template-rows:auto auto auto auto auto auto !important;
-    align-items:start !important;
-    min-width:0 !important;
+    grid-template-columns:repeat(3,minmax(0,1fr)) !important; grid-template-rows:auto auto auto auto auto auto !important;
+    align-items:start !important; min-width:0 !important;
   }
-  #modal-realisasi .data-table td {
-    min-width:0 !important;
-    max-width:100% !important;
-    box-sizing:border-box !important;
-    overflow-wrap:anywhere !important;
-  }
+  #modal-realisasi .data-table td { min-width:0 !important; max-width:100% !important; box-sizing:border-box !important; overflow-wrap:anywhere !important; }
   #modal-realisasi .data-table td:nth-child(7) {
-    grid-column:1 / 4 !important;
-    grid-row:5 !important;
-    width:100% !important;
-    padding-top:8px !important;
-    border-top:1px dashed #e2e8f0 !important;
+    grid-column:1 / 4 !important; grid-row:5 !important; width:100% !important;
+    padding-top:8px !important; border-top:1px dashed #e2e8f0 !important;
   }
   #modal-realisasi .data-table td:nth-child(7)::before {
-    content:"ADDITIONAL LEMBUR" !important;
-    display:block !important;
-    margin-bottom:5px !important;
-    color:#64748b !important;
-    font-size:.65rem !important;
-    font-weight:800 !important;
+    content:"ADDITIONAL LEMBUR" !important; display:block !important; margin-bottom:5px !important;
+    color:#64748b !important; font-size:.65rem !important; font-weight:800 !important;
   }
   #modal-realisasi .data-table td:nth-child(8) {
-    grid-column:1 / 4 !important;
-    grid-row:6 !important;
-    width:100% !important;
-    min-width:0 !important;
-    max-width:100% !important;
-    padding-top:8px !important;
-    border-top:1px dashed #e2e8f0 !important;
+    grid-column:1 / 4 !important; grid-row:6 !important; width:100% !important; min-width:0 !important; max-width:100% !important;
+    padding-top:8px !important; border-top:1px dashed #e2e8f0 !important;
   }
   #modal-realisasi .data-table td:nth-child(8)::before {
-    content:"DETAIL PEKERJAAN AKTUAL" !important;
-    display:block !important;
-    margin-bottom:5px !important;
-    color:#64748b !important;
-    font-size:.65rem !important;
-    font-weight:800 !important;
+    content:"DETAIL PEKERJAAN AKTUAL" !important; display:block !important; margin-bottom:5px !important;
+    color:#64748b !important; font-size:.65rem !important; font-weight:800 !important;
   }
-  #modal-realisasi .realisasi-detail-textarea {
-    width:100% !important;
-    min-width:0 !important;
-    max-width:100% !important;
-    min-height:96px !important;
-    font-size:16px !important;
-  }
-  #modal-realisasi .additional-overtime-fields,
-  #modal-realisasi .additional-overtime-grid { width:100% !important; max-width:100% !important; }
+  #modal-realisasi .realisasi-detail-textarea { width:100% !important; min-width:0 !important; max-width:100% !important; min-height:96px !important; font-size:16px !important; }
+  #modal-realisasi .additional-overtime-fields, #modal-realisasi .additional-overtime-grid { width:100% !important; max-width:100% !important; }
 
-  /* Perhitungan detail: tabel 14 kolom diubah menjadi kartu dua kolom tanpa geser. */
-  #dd-kpi-summary { grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:8px !important; }
-  #dd-kpi-summary .dash-kpi-card { min-width:0 !important; padding:9px 10px !important; }
-  #dd-detail-table tbody td[colspan] { grid-column:1 / -1 !important; display:block !important; }
-  #dash-detail-panel .table-responsive {
-    width:100% !important;
-    max-width:100% !important;
-    overflow:visible !important;
-    border:0 !important;
-    background:transparent !important;
-  }
-  #dd-detail-table,
-  #dd-detail-table tbody {
-    display:block !important;
-    width:100% !important;
-    min-width:0 !important;
-  }
+  /* Dashboard Perhitungan Detail: convert 14-column table to readable information cards. */
+  #dash-detail-panel .table-responsive { width:100% !important; max-width:100% !important; overflow:visible !important; border:0 !important; background:transparent !important; }
+  #dd-detail-table, #dd-detail-table tbody { display:block !important; width:100% !important; min-width:0 !important; }
   #dd-detail-table thead { display:none !important; }
-  #dd-detail-table tbody {
-    display:flex !important;
-    flex-direction:column !important;
-    gap:10px !important;
-  }
+  #dd-detail-table tbody { display:flex !important; flex-direction:column !important; gap:10px !important; }
   #dd-detail-table tbody tr {
-    display:grid !important;
-    grid-template-columns:repeat(2,minmax(0,1fr)) !important;
-    gap:9px 10px !important;
-    width:100% !important;
-    min-width:0 !important;
-    padding:12px !important;
-    border:1px solid #dbe4ed !important;
-    border-radius:13px !important;
-    background:rgba(255,255,255,.96) !important;
+    display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:9px 10px !important;
+    width:100% !important; min-width:0 !important; padding:12px !important;
+    border:1px solid #dbe4ed !important; border-radius:13px !important; background:rgba(255,255,255,.97) !important;
     box-shadow:0 3px 12px rgba(15,23,42,.05) !important;
   }
   #dd-detail-table tbody td[data-label] {
-    display:flex !important;
-    flex-direction:column !important;
-    align-items:flex-start !important;
-    justify-content:flex-start !important;
-    width:100% !important;
-    min-width:0 !important;
-    max-width:100% !important;
-    padding:3px 0 !important;
-    border:0 !important;
-    white-space:normal !important;
-    overflow-wrap:anywhere !important;
-    font-size:.76rem !important;
-    line-height:1.35 !important;
+    display:flex !important; flex-direction:column !important; align-items:flex-start !important; justify-content:flex-start !important;
+    width:100% !important; min-width:0 !important; max-width:100% !important; padding:3px 0 !important;
+    border:0 !important; white-space:normal !important; overflow-wrap:anywhere !important; font-size:.76rem !important; line-height:1.35 !important;
   }
   #dd-detail-table tbody td[data-label]::before {
-    content:attr(data-label) !important;
-    display:block !important;
-    margin-bottom:3px !important;
-    color:#64748b !important;
-    font-size:.62rem !important;
-    font-weight:800 !important;
-    letter-spacing:.02em !important;
-    text-transform:uppercase !important;
+    content:attr(data-label) !important; display:block !important; margin-bottom:3px !important;
+    color:#64748b !important; font-size:.61rem !important; font-weight:800 !important; letter-spacing:.02em !important; text-transform:uppercase !important;
   }
   #dd-detail-table tbody td[data-label="Employee No / Nama"],
   #dd-detail-table tbody td[data-label="Department / Posisi"],
-  #dd-detail-table tbody td[data-label="Note / Status"] {
-    grid-column:1 / -1 !important;
-  }
+  #dd-detail-table tbody td[data-label="Note / Status"] { grid-column:1 / -1 !important; }
   #dd-detail-table tbody td[data-label="Note / Status"] { padding-top:7px !important; border-top:1px dashed #e2e8f0 !important; }
   #dd-detail-table .dd-badge { white-space:normal !important; line-height:1.35 !important; }
 }
 
-@media (max-width: 360px) {
-  #nav-menu .nav-group-child:not(.hidden) { flex-basis:72px !important; width:72px !important; min-width:72px !important; max-width:72px !important; height:72px !important; min-height:72px !important; }
-  #nav-menu .nav-group-popup { gap:6px !important; padding:8px !important; }
+@media (max-width:380px) {
+  #nav-menu.topbar-nav-row { gap:2px !important; padding-left:4px !important; padding-right:4px !important; }
+  #nav-menu .c-nav-item .nav-title, #nav-menu .nav-group-trigger .nav-title { font-size:.57rem !important; }
+  #nav-menu .c-nav-item .nav-caption, #nav-menu .nav-group-trigger .nav-caption { font-size:.47rem !important; }
+  #nav-menu .nav-group-child:not(.hidden) { width:68px !important; min-width:68px !important; max-width:68px !important; height:68px !important; min-height:68px !important; }
 }
+
+/* Keep the multi-choice Lainnya popup inside narrow phone viewports. */
+@media (max-width:768px) {
+  #nav-menu #nav-group-lainnya .nav-group-popup {
+    left:auto !important;
+    right:-2px !important;
+    transform:translateY(12px) scale(.88) !important;
+    transform-origin:100% 100% !important;
+  }
+  #nav-menu #nav-group-lainnya.open .nav-group-popup {
+    transform:translateY(0) scale(1) !important;
+  }
+}
+
+
+/* =====================================================================
+   SPPL MILL — MASTER WILAYAH DINAMIS (ADMIN ONLY)
+   ===================================================================== */
+.master-mills-management-panel { min-width:0; }
+.master-mills-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+.master-mills-heading h3 { margin:0 0 5px; color:#0f172a; }
+.master-mills-heading p { max-width:850px; line-height:1.5; }
+.master-mills-admin-pill { display:inline-flex; align-items:center; padding:5px 10px; border-radius:999px; background:#dcfce7; color:#166534; font-size:.68rem; font-weight:850; letter-spacing:.06em; }
+.master-mills-form { display:grid; grid-template-columns:minmax(150px,.8fr) minmax(220px,1.3fr) auto; gap:12px; align-items:end; padding:14px; background:#f8fafc; border:1px solid #dbe5ef; border-radius:12px; }
+.master-mills-form .form-group { min-width:0; margin:0; }
+.master-mills-form label { display:block; margin-bottom:5px; color:#334155; font-size:.78rem; font-weight:800; }
+.master-mills-form input { width:100%; min-width:0; min-height:42px; padding:9px 11px; border:1px solid #cbd5e1; border-radius:9px; background:#fff; font-size:16px; text-transform:none; }
+.master-mills-form small { display:block; margin-top:5px; color:#64748b; font-size:.68rem; line-height:1.4; }
+.master-mills-submit-wrap { display:flex; align-items:end; }
+.master-mills-submit-wrap .btn { min-height:42px; white-space:nowrap; }
+.master-mill-save-status { min-height:20px; margin:9px 2px 12px; font-size:.78rem; line-height:1.45; }
+.master-mill-save-status.is-success { color:#166534; }
+.master-mill-save-status.is-error { color:#b91c1c; }
+.master-mills-list-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin:10px 0 8px; }
+.master-mills-table td { vertical-align:middle; }
+.master-mill-status { display:inline-flex; padding:3px 8px; border-radius:999px; font-size:.68rem; font-weight:800; }
+.master-mill-status.active { background:#dcfce7; color:#166534; }
+.master-mill-status.inactive { background:#fee2e2; color:#991b1b; }
+.master-mills-note { margin-top:10px; color:#64748b; font-size:.72rem; line-height:1.5; }
+@media(max-width:760px) {
+  .master-mills-form { grid-template-columns:minmax(0,1fr); gap:10px; padding:11px; }
+  .master-mills-submit-wrap, .master-mills-submit-wrap .btn { width:100%; }
+  .master-mills-list-heading { align-items:flex-start; }
+  .master-mills-table { min-width:570px; }
+}
+/* =====================================================================
+   PATCH MOBILE: POSISI TOMBOL + RENCANA & SEJAJAR TOTAL JAM
+   ===================================================================== */
+@keyframes viewFadeOnly {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (max-width: 768px) {
+  /* Hindari transform pada #view-rencana agar position: fixed tombol + stabil */
+  #view-rencana:not(.hidden) {
+    animation: viewFadeOnly 0.28s var(--ease-glass);
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  /* Tombol + diposisikan rapi di atas dock 5 menu */
+  #btn-open-rencana:not(.hidden) {
+    position: fixed !important;
+    right: 16px !important;
+    bottom: 124px !important; /* fallback jika env() tidak terbaca */
+    bottom: calc(124px + env(safe-area-inset-bottom, 0px)) !important;
+    z-index: 890 !important; /* di bawah .top-navbar (900) & .modal (1000) agar tidak menutupi popup Lainnya/modal */
+    width: 54px !important;
+    height: 54px !important;
+    padding: 0 !important;
+    border-radius: 50% !important;
+    font-size: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  /* Sejajarkan kolom JAM MULAI (6), JAM SELESAI (7), dan TOTAL JAM (8) di #modal-rencana */
+  #modal-rencana .data-table tr {
+    align-items: start !important;
+  }
+
+  #modal-rencana .data-table td:nth-child(6),
+  #modal-rencana .data-table td:nth-child(7),
+  #modal-rencana .data-table td:nth-child(8) {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: flex-start !important;
+    align-items: stretch !important;
+    padding: 2px 0 !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    text-align: left !important;
+  }
+
+  #modal-rencana .data-table td:nth-child(6)::before,
+  #modal-rencana .data-table td:nth-child(7)::before,
+  #modal-rencana .data-table td:nth-child(8)::before {
+    display: block !important;
+    height: 14px !important;
+    line-height: 14px !important;
+    margin-bottom: 4px !important;
+    color: #64748b !important;
+    font-size: 0.62rem !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.025em !important;
+    text-align: left !important;
+    white-space: nowrap !important;
+  }
+
+  #modal-rencana .data-table td:nth-child(6) input[type="text"],
+  #modal-rencana .data-table td:nth-child(6) input[type="time"],
+  #modal-rencana .data-table td:nth-child(7) input[type="text"],
+  #modal-rencana .data-table td:nth-child(7) input[type="time"] {
+    box-sizing: border-box !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: 42px !important;
+    min-height: 42px !important;
+    padding: 0 8px !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 8px !important;
+    text-align: center !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Pindahkan tampilan kotak ke elemen nilai di dalam td ke-8 */
+  #modal-rencana .data-table td:nth-child(8) > strong,
+  #modal-rencana .data-table td:nth-child(8) > span,
+  #modal-rencana .data-table td:nth-child(8) > input {
+    box-sizing: border-box !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: 42px !important;
+    min-height: 42px !important;
+    margin: 0 !important;
+    padding: 0 6px !important;
+    background: #f1f5f9 !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 8px !important;
+    font-size: 0.9rem !important;
+    font-weight: 700 !important;
+    color: #0f172a !important;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* SPPL-DESKTOP-FIT-V1:START */
+@media (min-width: 769px) {
+  /* 1. Lebarkan modal tabel besar di desktop (modal kecil tidak diubah) */
+  .modal-content.modal-xl,
+  #modal-rencana .modal-content,
+  #modal-realisasi .modal-content,
+  #modal-detail .modal-content {
+    width: min(97vw, 1760px) !important;
+    max-width: min(97vw, 1760px) !important;
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+    box-sizing: border-box !important;
+  }
+
+  /* 2. Pastikan wrapper tabel memakai penuh lebar area kerja/modal */
+  #view-dashboard .table-responsive,
+  #view-rencana .table-responsive,
+  #view-realisasi .table-responsive,
+  #view-approved .table-responsive,
+  #view-sakit-itd .table-responsive,
+  #view-master-karyawan .table-responsive,
+  #view-admin .table-responsive,
+  #modal-rencana .table-responsive,
+  #modal-realisasi .table-responsive,
+  #modal-detail .table-responsive {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    overflow-x: auto;
+  }
+
+  /* 3. Semua tabel daftar & modal muat 100% lebar desktop */
+  #view-dashboard #dash-summary-table,
+  #view-dashboard #dd-detail-table,
+  #view-rencana .data-table,
+  #view-realisasi .data-table,
+  #view-approved .data-table,
+  #view-sakit-itd .data-table,
+  #view-master-karyawan .data-table,
+  #view-admin .data-table,
+  #modal-rencana .data-table,
+  #modal-realisasi .data-table,
+  #modal-detail .data-table {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    table-layout: auto !important;
+    box-sizing: border-box !important;
+  }
+
+  /* 4. Header & sel lebih ringkas dan boleh turun baris tanpa memotong kata/NIK */
+  #view-dashboard #dash-summary-table th,
+  #view-dashboard #dash-summary-table td,
+  #view-dashboard #dd-detail-table th,
+  #view-dashboard #dd-detail-table td,
+  #view-rencana .data-table th,
+  #view-rencana .data-table td,
+  #view-realisasi .data-table th,
+  #view-realisasi .data-table td,
+  #view-approved .data-table th,
+  #view-approved .data-table td,
+  #view-sakit-itd .data-table th,
+  #view-sakit-itd .data-table td,
+  #view-master-karyawan .data-table th,
+  #view-master-karyawan .data-table td,
+  #view-admin .data-table th,
+  #view-admin .data-table td,
+  #modal-rencana .data-table th,
+  #modal-rencana .data-table td,
+  #modal-realisasi .data-table th,
+  #modal-realisasi .data-table td,
+  #modal-detail .data-table th,
+  #modal-detail .data-table td {
+    min-width: 0 !important;
+    white-space: normal !important;
+    overflow-wrap: break-word !important;
+    word-break: normal !important;
+    padding: 6px 5px !important;
+    line-height: 1.28 !important;
+    box-sizing: border-box !important;
+  }
+
+  #view-dashboard #dash-summary-table th,
+  #view-dashboard #dd-detail-table th,
+  #view-rencana .data-table th,
+  #view-realisasi .data-table th,
+  #view-approved .data-table th,
+  #view-sakit-itd .data-table th,
+  #view-master-karyawan .data-table th,
+  #view-admin .data-table th,
+  #modal-rencana .data-table th,
+  #modal-realisasi .data-table th,
+  #modal-detail .data-table th {
+    font-size: 0.7rem !important;
+    letter-spacing: 0 !important;
+  }
+
+  #view-dashboard #dash-summary-table td,
+  #view-dashboard #dd-detail-table td,
+  #view-rencana .data-table td,
+  #view-realisasi .data-table td,
+  #view-approved .data-table td,
+  #view-sakit-itd .data-table td,
+  #view-master-karyawan .data-table td,
+  #view-admin .data-table td,
+  #modal-rencana .data-table td,
+  #modal-realisasi .data-table td,
+  #modal-detail .data-table td {
+    font-size: 0.74rem !important;
+  }
+
+  /* Approved SPPL punya banyak kolom: rapatkan sedikit lebih ekstra */
+  #view-approved #approved-table th,
+  #view-approved #approved-table td {
+    font-size: 0.67rem !important;
+    padding: 5px 3px !important;
+  }
+
+  /* 5. Lepas inline min-width (250px/190px/230px) pada input, select, textarea */
+  #modal-rencana .data-table .rencana-desc-input,
+  #modal-rencana .data-table input,
+  #modal-rencana .data-table select,
+  #modal-rencana .data-table textarea,
+  #modal-realisasi .data-table input,
+  #modal-realisasi .data-table select,
+  #modal-realisasi .data-table textarea,
+  #modal-detail .data-table input,
+  #modal-detail .data-table select,
+  #modal-detail .data-table textarea {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    font-size: 0.74rem !important;
+  }
+
+  /* Rampingkan input jam (00:00) agar kolom jam tidak menyita lebar berlebihan */
+  #modal-rencana .data-table input[inputmode="numeric"],
+  #modal-realisasi .data-table input[inputmode="numeric"],
+  #modal-detail .data-table input[inputmode="numeric"] {
+    width: 62px !important;
+    padding: 4px 4px !important;
+    text-align: center !important;
+    letter-spacing: 0 !important;
+  }
+
+  #modal-rencana .data-table .rencana-desc-input,
+  #modal-realisasi .data-table textarea,
+  #modal-detail .data-table textarea {
+    width: 100% !important;
+  }
+
+  /* 6. Kompres tombol & bungkus flex aksi agar kolom Approval tidak terpotong */
+  #view-rencana .data-table td .btn,
+  #view-rencana .data-table td button,
+  #view-realisasi .data-table td .btn,
+  #view-realisasi .data-table td button,
+  #view-approved .data-table td .btn,
+  #view-approved .data-table td button,
+  #view-sakit-itd .data-table td .btn,
+  #view-sakit-itd .data-table td button,
+  #view-master-karyawan .data-table td .btn,
+  #view-master-karyawan .data-table td button,
+  #view-admin .data-table td .btn,
+  #view-admin .data-table td button,
+  #modal-detail .data-table td .btn,
+  #modal-detail .data-table td button {
+    padding: 4px 6px !important;
+    font-size: 0.7rem !important;
+    min-width: 0 !important;
+  }
+
+  #view-rencana .data-table td > div,
+  #view-approved .data-table td > div,
+  #modal-detail .data-table td > div {
+    flex-wrap: wrap !important;
+    gap: 4px !important;
+  }
+
+  /* Pastikan checkbox tetap ukuran normal */
+  #modal-detail .data-table input[type="checkbox"],
+  #modal-realisasi .data-table input[type="checkbox"],
+  #modal-rencana .data-table input[type="checkbox"],
+  #view-approved .data-table input[type="checkbox"] {
+    width: auto !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+  }
+}
+/* SPPL-DESKTOP-FIT-V1:END */
