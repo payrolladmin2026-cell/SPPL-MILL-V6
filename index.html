@@ -13,9 +13,10 @@
   <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23198754'/><text x='50' y='72' font-size='64' text-anchor='middle'>🌴</text></svg>">
   <title>SPPL Mill - Sistem Perencanaan & Realisasi Lembur</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌴</text></svg>">
-  <link rel="stylesheet" href="style.css?v=desktop-fit-1" />
+  <link rel="stylesheet" href="style.css?v=sppl-build-dashboard-2" />
   <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
 <body>
 
@@ -174,149 +175,526 @@
 
     <main class="main-container">
       <!-- ================= VIEW 0: DASHBOARD UTAMA TREN LEMBUR PER DEPARTMENT ================= -->
-      <section id="view-dashboard" class="view-section hidden">
-        <div class="dash-hero glass-surface">
-          <div class="dash-hero-copy">
-            <span class="dash-eyebrow">⚡ ANALITIK REAL-TIME • SPPL MILL</span>
-            <h2>Dashboard Utama &amp; Tren Lembur</h2>
-            <p id="dash-scope-subtitle">Pantau tren jam lembur harian, personil, dan Olah TBS sesuai cakupan department akun Anda.</p>
-          </div>
-          <div class="dash-hero-actions">
-            <span id="dash-active-scope-badge" class="dash-scope-pill">Memuat cakupan...</span>
-            <button type="button" class="btn btn-secondary dash-refresh-btn" onclick="renderMainDashboard()">↻ Segarkan Grafik</button>
-          </div>
-        </div>
+      <section class="view-section hidden" id="view-dashboard">
+<div class="budget-build-dashboard" data-theme="light" id="sppl-build-dashboard">
+<!-- Ambient Background Orbs for Authentic Soft Glassmorphism -->
+<div aria-hidden="true" class="bg-orb bg-orb--emerald"></div>
+<div aria-hidden="true" class="bg-orb bg-orb--teal"></div>
+<div aria-hidden="true" class="bg-orb bg-orb--blue"></div>
+<!-- Full-Window Drag & Drop Overlay -->
+<div aria-hidden="true" class="drop-overlay" id="drop-overlay">
+<div class="drop-overlay__card">
+<div class="drop-overlay__icon">
+<svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24">
+<path d="M12 16V4m0 0l-4 4m4-4l4 4"></path>
+<path d="M20 16v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2"></path>
+</svg>
+</div>
+<h3>Lepaskan File Excel di Sini</h3>
+<p>Seluruh tab company akan otomatis terdeteksi &amp; memperbarui dashboard.</p>
+</div>
+</div>
+<!-- Shared Floating Glass Tooltip for All Charts -->
+<div aria-hidden="true" class="chart-glass-tooltip" id="chart-tooltip" role="tooltip"></div>
+<!-- Main App Shell -->
+<div class="app-shell">
+<!-- Top Header -->
+<header class="topbar">
+<div class="topbar__brand">
+<div aria-hidden="true" class="brand-mark">
+<svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<path d="M3 3v18h18"></path>
+<path d="M7 15l4-4 3 3 5-6"></path>
+</svg>
+</div>
+<div class="brand-copy">
+<h1>Monitoring Lembur Gabungan</h1>
+<p id="data-status-text">Belum ada file Excel dimuat</p>
+</div>
+</div>
+<div class="topbar__actions">
+<input accept=".xlsx,.xls,.xlsm" hidden="" id="excel-file-input" type="file"/>
+<button class="btn btn--primary" id="btn-upload-excel" title="Pilih file Excel terbaru" type="button">
+<svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<path d="M12 16V4m0 0l-4 4m4-4l4 4"></path>
+<path d="M20 16v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2"></path>
+</svg>
+<span>Upload Excel</span>
+</button>
+<button class="btn btn--soft" id="btn-open-budget-modal" title="Upload, perbarui, atau kelola budget jam lembur per NIK" type="button">
+<svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
+</svg>
+<span>Update Budget</span>
+<span class="btn-badge hidden" id="budget-count-badge">0</span>
+</button>
+<button class="btn btn--ghost btn--icon-text hidden" id="btn-parse-info" title="Lihat ringkasan pembacaan sheet" type="button">
+<svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="9"></circle>
+<path d="M12 11v5M12 8h.01"></path>
+</svg>
+<span id="parse-info-label">0 Sheet</span>
+</button>
+<button aria-label="Ganti mode tampilan" class="btn btn--ghost btn--icon" id="btn-theme-toggle" title="Light / Dark Mode" type="button">
+<svg class="icon-moon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" viewbox="0 0 24 24">
+<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+</svg>
+<svg class="icon-sun" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="4"></circle>
+<path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+</svg>
+</button>
+</div>
+</header>
+<!-- Library Missing Warning Banner (if offline without local .js files) -->
+<div class="alert-banner hidden" id="lib-warning" role="alert">
+<strong>Library belum termuat.</strong>
+<span id="lib-warning-text">Pastikan komputer terhubung internet saat pertama kali memuat SheetJS / Chart.js, atau simpan file <code>xlsx.full.min.js</code> &amp; <code>chart.js</code> sejajar dengan <code>index.html</code> untuk mode 100% offline.</span>
+</div>
+<!-- Empty State / Initial Upload Card -->
+<section class="empty-state" id="empty-state">
+<div class="glass-card empty-state__card" id="inline-dropzone">
+<div class="empty-state__icon">
+<svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewbox="0 0 24 24">
+<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+<polyline points="14 2 14 8 20 8"></polyline>
+<path d="M8 13h8M8 17h5"></path>
+</svg>
+</div>
+<h2>Muat Database Excel Lembur</h2>
+<p class="empty-state__desc">Import file <strong>Rekap_Lembur_Gabungan_Semua_Company.xlsx</strong> milik akun Anda. Setiap akun menyimpan file Dashboard secara terpisah di browser/perangkat ini.</p>
+<div class="empty-state__actions">
+<button class="btn btn--primary btn--lg" id="btn-empty-upload" type="button">
+            Pilih File Excel (.xlsx)
+          </button>
+</div>
+<div class="empty-state__hints">
+<span>Deteksi header otomatis (baris 1–15)</span>
+<span>Tersimpan di browser (IndexedDB)</span>
+<span>Tanpa VS Code / CMD</span>
+</div>
+</div>
+</section>
+<!-- Main Dashboard Content -->
+<main class="dashboard-main hidden" id="dashboard-main">
+<!-- Filter & Dynamic Company Menu Bar -->
+<section aria-label="Filter company dan jabatan" class="filter-bar glass-card">
+<div class="filter-bar__pills-wrap">
+<div aria-label="Menu company" class="company-pills" id="company-pills" role="tablist"></div>
+</div>
+<div class="filter-bar__controls">
+<label class="select-wrap" for="filter-group">
+<span class="select-label" id="filter-group-label">Stasiun</span>
+<select class="control-select" id="filter-group">
+<option value="ALL">Semua</option>
+</select>
+</label>
 
-        <div class="filter-bar dash-filter-bar">
-          <div class="dash-quick-pills" id="dash-quick-ranges" role="group" aria-label="Rentang Cepat">
-            <button type="button" class="dash-pill" data-range="PERIOD" onclick="setDashQuickRange('PERIOD')">Periode Aktif</button>
-            <button type="button" class="dash-pill" data-range="14D" onclick="setDashQuickRange('14D')">14 Hari</button>
-            <button type="button" class="dash-pill active" data-range="30D" onclick="setDashQuickRange('30D')">30 Hari</button>
-            <button type="button" class="dash-pill" data-range="ALL" onclick="setDashQuickRange('ALL')">Semua</button>
-          </div>
-          <div class="dash-filter-inputs">
-            <input type="date" id="dash-date-from" aria-label="Tanggal Awal Dashboard" />
-            <input type="date" id="dash-date-to" aria-label="Tanggal Akhir Dashboard" />
-            <select id="dash-filter-mill" aria-label="Filter Mill Dashboard">
-              <option value="ALL">Semua Mill</option>
-            </select>
-            <select id="dash-filter-dept" aria-label="Filter Department Dashboard">
-              <option value="ALL">Semua Department</option>
-            </select>
-            <select id="dash-data-source" aria-label="Sumber Data Tren">
-              <option value="AUTO">Sumber: Otomatis</option>
-            </select>
-            <button type="button" class="btn btn-primary" onclick="renderMainDashboard(false)">Terapkan</button>
-            <button type="button" class="btn btn-secondary" onclick="resetDashFilters()">Reset</button>
-          </div>
-        </div>
-
-        <div id="dash-source-note" class="dash-source-note hidden"></div>
-
-        <div id="dash-kpi-grid" class="dash-kpi-grid"></div>
-
-        <div class="dash-charts-grid">
-          <div class="panel-box dash-chart-card dash-chart-main">
-            <div class="dash-card-head">
-              <div>
-                <h3 id="dash-trend-title">Tren Harian Jumlah Lembur</h3>
-                <small id="dash-trend-sub">Arahkan kursor atau ketuk titik grafik untuk melihat rincian per tanggal</small>
+<div aria-label="Filter periode dan tanggal Olah TBS" class="sppl-dashboard-period-controls">
+<label class="sppl-dashboard-filter-field" for="sppl-week-filter">
+<span>Periode biaya Excel</span>
+<select class="control-select" id="sppl-week-filter">
+<option value="ALL">Semua Periode</option>
+<option value="Q1">Q1 / Week 1</option>
+<option value="Q2">Q2 / Week 2</option>
+<option value="Q3">Q3 / Week 3</option>
+<option value="Q4">Q4 / Week 4</option>
+</select>
+</label>
+<label class="sppl-dashboard-filter-field" for="sppl-tbs-date-from">
+<span>TBS dari</span>
+<input class="sppl-date-control" id="sppl-tbs-date-from" type="date"/>
+</label>
+<label class="sppl-dashboard-filter-field" for="sppl-tbs-date-to">
+<span>TBS sampai</span>
+<input class="sppl-date-control" id="sppl-tbs-date-to" type="date"/>
+</label>
+</div>
+<button class="btn btn--subtle" id="btn-clear-storage" title="Hapus data tersimpan dari browser" type="button">
+            Reset
+          </button>
+</div>
+</section>
+<!-- KPI Summary Row -->
+<section aria-label="Ringkasan statistik lembur" class="kpi-grid">
+<article class="kpi-card glass-card">
+<div class="kpi-card__top">
+<span class="kpi-card__label">Total Biaya Lembur</span>
+<span aria-hidden="true" class="kpi-icon kpi-icon--emerald">
+<svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" viewbox="0 0 24 24">
+<rect height="12" rx="3" width="20" x="2" y="6"></rect>
+<circle cx="12" cy="12" r="2.5"></circle>
+<path d="M6 12h.01M18 12h.01"></path>
+</svg>
+</span>
+</div>
+<div class="kpi-card__value" id="kpi-total-rp">Rp 0</div>
+<div class="kpi-card__sub" id="kpi-total-rp-sub">—</div>
+</article>
+<article class="kpi-card glass-card">
+<div class="kpi-card__top">
+<span class="kpi-card__label">Total Karyawan</span>
+<span aria-hidden="true" class="kpi-icon kpi-icon--teal">
+<svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" viewbox="0 0 24 24">
+<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+<circle cx="9" cy="7" r="4"></circle>
+<path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"></path>
+</svg>
+</span>
+</div>
+<div class="kpi-card__value" id="kpi-total-emp">0</div>
+<div class="kpi-card__sub" id="kpi-total-emp-sub">—</div>
+</article>
+<article class="kpi-card glass-card">
+<div class="kpi-card__top">
+<span class="kpi-card__label" id="kpi-metric-label">Rata-rata / Karyawan</span>
+<span aria-hidden="true" class="kpi-icon kpi-icon--blue">
+<svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" viewbox="0 0 24 24">
+<path d="M3 17l6-6 4 4 8-8"></path>
+<path d="M17 7h4v4"></path>
+</svg>
+</span>
+</div>
+<div class="kpi-card__value" id="kpi-metric-value">Rp 0</div>
+<div class="kpi-card__sub" id="kpi-metric-sub">—</div>
+</article>
+<article class="kpi-card glass-card">
+<div class="kpi-card__top">
+<span class="kpi-card__label">Olah TBS Proses 1</span>
+<span aria-hidden="true" class="kpi-icon kpi-icon--emerald">
+<svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" viewbox="0 0 24 24">
+<path d="M3 21h18"></path>
+<path d="M5 21V7l7-4 7 4v14"></path>
+<path d="M9 21v-4h6v4M9 10h.01M15 10h.01M9 14h.01M15 14h.01"></path>
+</svg>
+</span>
+</div>
+<div class="kpi-card__value" id="kpi-tbs-value">— kg</div>
+<div class="kpi-card__sub" id="kpi-tbs-sub">Menunggu data SPPL</div>
+</article><article aria-label="Biaya Lembur per kg TBS" class="kpi-card glass-card">
+<div class="kpi-card__top">
+<span class="kpi-card__label">Biaya Lembur / Kg TBS</span>
+<span aria-hidden="true" class="kpi-icon kpi-icon--blue">
+<svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" viewbox="0 0 24 24">
+<path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7H14a3.5 3.5 0 0 1 0 7H6"></path>
+</svg>
+</span>
+</div>
+<div class="kpi-card__value" id="kpi-cost-tbs-value">—</div>
+<div class="kpi-card__sub" id="kpi-cost-tbs-sub">Biaya mingguan dibagi TBS periode yang sama</div>
+</article>
+</section>
+<!-- Charts Grid (Balanced Responsive SaaS Grid) -->
+<div class="sppl-dashboard-data-note hidden" id="sppl-dashboard-data-note" role="status"></div><section aria-label="Visualisasi grafik lembur" class="charts-grid">
+<!-- Chart 1: Bar Chart per Company (8 cols) -->
+<article class="chart-card chart-card--span-8">
+<div class="chart-card__header">
+<div class="chart-card__heading">
+<h2 class="chart-card__title">Perbandingan Lembur per Company</h2>
+<p class="chart-card__subtitle" id="chart-company-sub">Klik batang grafik untuk memfilter company</p>
+</div>
+<div aria-label="Metrik grafik company" class="chart-segment" role="group">
+<button class="chart-segment__btn is-active" data-metric="rp" type="button">Biaya</button>
+<button class="chart-segment__btn" data-metric="emp" type="button">Karyawan</button>
+<button class="chart-segment__btn hidden" data-metric="jam" id="metric-btn-jam" type="button">Jam</button>
+</div>
+</div>
+<div class="chart-canvas-wrap chart-canvas-wrap--tall">
+<canvas id="chart-company"></canvas>
+</div>
+</article>
+<!-- Chart 2: Donut Composition (4 cols) -->
+<article class="chart-card chart-card--span-4">
+<div class="chart-card__header">
+<div class="chart-card__heading">
+<h2 class="chart-card__title">Proporsi Biaya Lembur</h2>
+<p class="chart-card__subtitle" id="chart-share-sub">Kontribusi per company</p>
+</div>
+<span class="chart-badge" id="chart-share-badge">Share %</span>
+</div>
+<div class="chart-canvas-wrap chart-canvas-wrap--donut">
+<canvas id="chart-share"></canvas>
+<div aria-hidden="true" class="donut-center">
+<span class="donut-center__label">Total</span>
+<span class="donut-center__value" id="donut-center-value">Rp 0</span>
+</div>
+</div>
+<div class="chart-legend" id="donut-legend"></div>
+</article>
+<!-- Chart 3: Weekly Trend Area/Line Chart (7 cols) -->
+<article class="chart-card chart-card--span-7">
+<div class="chart-card__header">
+<div class="chart-card__heading">
+<h2 class="chart-card__title" id="chart-weekly-title">Tren Lembur Mingguan</h2>
+<p class="chart-card__subtitle" id="chart-weekly-sub">Akumulasi nilai per minggu (Q1–Q4)</p>
+</div>
+<span class="chart-badge chart-badge--teal" id="chart-weekly-badge">Weekly</span>
+</div>
+<div class="chart-canvas-wrap chart-canvas-wrap--medium">
+<canvas id="chart-weekly"></canvas>
+</div>
+</article>
+<!-- Chart 4: Horizontal Bar Chart by Dept/Jabatan (5 cols) -->
+<article class="chart-card chart-card--span-5">
+<div class="chart-card__header">
+<div class="chart-card__heading">
+<h2 class="chart-card__title" id="chart-group-title">Top Department</h2>
+<p class="chart-card__subtitle" id="chart-group-sub">Semua stasiun berdasarkan total biaya lembur</p>
+</div>
+<span class="chart-badge chart-badge--blue">All Stations</span>
+</div>
+<div class="chart-canvas-wrap chart-canvas-wrap--medium">
+<canvas id="chart-group"></canvas>
+</div>
+</article>
+</section>
+<!-- Detail Table Card -->
+<section aria-label="Tabel rincian lembur karyawan" class="glass-card table-card">
+<div class="table-card__header">
+<div>
+<h2 class="table-card__title">Rincian Data Lembur Karyawan</h2>
+<p class="table-card__subtitle" id="table-count-label">0 baris ditampilkan</p>
+</div>
+<div class="table-card__controls">
+<div class="search-wrap">
+<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="11" cy="11" r="8"></circle>
+<line x1="21" x2="16.65" y1="21" y2="16.65"></line>
+</svg>
+<input autocomplete="off" id="search-input" placeholder="Cari NIK, nama, jabatan..." type="search"/>
+</div>
+<select aria-label="Filter status budget" class="control-select control-select--compact" id="filter-budget-status">
+<option value="ALL">Semua Budget</option>
+<option value="OVER">Over Budget (&gt;100%)</option>
+<option value="WARNING">Hampir Habis (≥80%)</option>
+<option value="AMAN">Aman (&lt;80%)</option>
+<option value="EMPTY">Belum Ada Budget</option>
+</select>
+<select aria-label="Baris per halaman" class="control-select control-select--compact" id="page-size-select">
+<option value="15">15 baris</option>
+<option value="30">30 baris</option>
+<option value="50">50 baris</option>
+<option value="ALL">Semua</option>
+</select>
+<button class="btn btn--soft" id="btn-export-xlsx" title="Unduh data hasil filter ke Excel" type="button">
+<svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<path d="M12 3v12m0 0l-4-4m4 4l4-4"></path>
+<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path>
+</svg>
+<span>Export</span>
+</button>
+</div>
+</div>
+<div aria-label="Ringkasan status budget karyawan" class="budget-strip hidden" id="budget-summary-strip"></div>
+<div class="table-wrap">
+<table class="data-table">
+<thead id="table-head"></thead>
+<tbody id="table-body"></tbody>
+</table>
+</div>
+<div class="table-footer">
+<span class="pagination-info" id="pagination-info">Halaman 1 dari 1</span>
+<div class="pagination-controls">
+<button class="btn btn--ghost btn--sm" id="btn-prev-page" type="button">Sebelumnya</button>
+<button class="btn btn--ghost btn--sm" id="btn-next-page" type="button">Berikutnya</button>
+</div>
+</div>
+</section>
+</main>
+</div>
+<!-- Sheet Diagnostics Modal -->
+<div aria-labelledby="parse-modal-title" aria-modal="true" class="modal hidden" id="parse-modal" role="dialog">
+<div class="modal__backdrop" data-close-modal="true"></div>
+<div class="modal__panel glass-card">
+<div class="modal__header">
+<h3 id="parse-modal-title">Status Pembacaan Tab Excel</h3>
+<button aria-label="Tutup modal" class="btn btn--ghost btn--icon" data-close-modal="true" type="button">
+<svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewbox="0 0 24 24">
+<line x1="18" x2="6" y1="6" y2="18"></line>
+<line x1="6" x2="18" y1="6" y2="18"></line>
+</svg>
+</button>
+</div>
+<div class="modal__body" id="parse-modal-body"></div>
+</div>
+</div>
+<!-- Update Budget Modal -->
+<div aria-labelledby="budget-modal-title" aria-modal="true" class="modal hidden" id="budget-modal" role="dialog">
+<div class="modal__backdrop" data-close-budget-modal="true"></div>
+<div class="modal__panel modal__panel--wide glass-card">
+<div class="modal__header">
+<div>
+<h3 id="budget-modal-title">Update Budget Jam Lembur</h3>
+<p class="modal__subtitle">Tersimpan terpisah di browser (IndexedDB) sehingga aman saat file Excel lembur diperbarui.</p>
+</div>
+<button aria-label="Tutup modal budget" class="btn btn--ghost btn--icon" data-close-budget-modal="true" type="button">
+<svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewbox="0 0 24 24">
+<line x1="18" x2="6" y1="6" y2="18"></line>
+<line x1="6" x2="18" y1="6" y2="18"></line>
+</svg>
+</button>
+</div>
+<div aria-label="Menu Update Budget" class="modal-tabs" role="tablist">
+<button aria-selected="true" class="modal-tab is-active" data-budget-tab="upload" role="tab" type="button">
+          Upload &amp; Preview
+        </button>
+<button aria-selected="false" class="modal-tab" data-budget-tab="manage" role="tab" type="button">
+          Data Tersimpan <span class="tab-pill" id="budget-tab-count">0</span>
+</button>
+<button aria-selected="false" class="modal-tab" data-budget-tab="history" role="tab" type="button">
+          Riwayat Update
+        </button>
+</div>
+<div class="modal__body">
+<!-- Tab 1: Upload & Preview -->
+<div class="budget-panel" id="budget-panel-upload">
+<div class="budget-step-grid">
+<div class="budget-box">
+<div class="budget-box__head">
+<span class="budget-step-num">1</span>
+<div>
+<h4>Download Template</h4>
+<p id="budget-template-hint">Format otomatis sesuai daftar karyawan aktif.</p>
+</div>
+</div>
+<button class="btn btn--soft btn--sm" id="btn-download-budget-template" type="button">
+<svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<path d="M12 3v12m0 0l-4-4m4 4l4-4"></path>
+<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path>
+</svg>
+<span>Download Template (.xlsx)</span>
+</button>
+<div class="budget-format-note">
+                Kolom wajib: <strong>NIK</strong> &amp; <strong>BUDGET TOTAL</strong> (jam). Kolom <code>BUDGET LAMA</code> otomatis diabaikan. Mendukung <code>.xlsx</code>, <code>.xls</code>, <code>.xlsm</code>, <code>.csv</code>.
               </div>
-              <div class="dash-metric-pills" id="dash-metric-pills" role="group" aria-label="Pilih Metrik">
-                <button type="button" class="dash-metric-btn active" data-metric="hours" onclick="setDashChartMetric('hours')">Jam Lembur</button>
-                <button type="button" class="dash-metric-btn" data-metric="headcount" onclick="setDashChartMetric('headcount')">Personil</button>
-                <button type="button" class="dash-metric-btn hidden" id="dash-metric-tbs-btn" data-metric="tbs" onclick="setDashChartMetric('tbs')">Olah TBS (kg)</button>
-              </div>
-            </div>
-            <div class="dash-svg-wrap" id="dash-trend-chart-wrap">
-              <div class="dash-empty-state">Memuat grafik tren lembur...</div>
-            </div>
-          </div>
-
-          <div class="panel-box dash-chart-card dash-chart-side">
-            <div class="dash-card-head">
-              <div>
-                <h3 id="dash-side-title">Distribusi Per Department</h3>
-                <small id="dash-side-sub">Klik baris department untuk menyaring tren</small>
-              </div>
-            </div>
-            <div id="dash-side-chart-wrap" class="dash-side-body">
-              <div class="dash-empty-state">Memuat ringkasan...</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="panel-box dash-table-card">
-          <div class="dash-card-head">
-            <div>
-              <h3>Ringkasan Tren Harian</h3>
-              <small id="dash-table-sub">Menampilkan rekap tanggal terbaru pada filter aktif</small>
-            </div>
-          </div>
-          <div class="table-responsive">
-            <table class="data-table dash-summary-table" id="dash-summary-table">
-              <thead>
-                <tr id="dash-summary-thead-row">
-                  <th>Tanggal</th>
-                  <th>Department</th>
-                  <th>Personil / Baris</th>
-                  <th>Jam Rencana</th>
-                  <th>Jam Realisasi</th>
-                  <th>Selisih</th>
-                  <th class="dash-col-tbs hidden">Olah TBS (kg)</th>
-                </tr>
-              </thead>
-              <tbody id="dash-summary-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- PANEL DASHBOARD PERHITUNGAN DETAIL (TERKONTROL HAK IZIN dashboard_detail.view & .export) -->
-        <div id="dash-detail-panel" class="panel-box dash-table-card hidden" style="margin-top:18px;">
-          <div class="dash-card-head" style="flex-wrap:wrap;gap:10px;">
-            <div>
-              <h3>Perhitungan Detail Jam Lembur &amp; Validasi</h3>
-              <small>Shift Normal (Sen-Jum 7j, Sab 5j, Mgg/Libur 0j) • Istirahat 0j (PROSES &amp; KCP Non-Bengkel) / 2j (unit lain) • Anti-dobel TBS &amp; Man-Days</small>
-            </div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-              <select id="dd-filter-note" onchange="renderDashboardDetailTable()" style="padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;font-size:12px;">
-                <option value="ALL">Semua Status / Note</option>
-                <option value="OK">Hanya OK</option>
-                <option value="CEK">Perlu CEK (NPH / BD)</option>
-                <option value="ALERT">ALERT / HOLD</option>
-                <option value="INFO">INFO</option>
-              </select>
-              <button type="button" id="btn-dd-export-excel" class="btn btn-secondary hidden" onclick="exportDashboardDetailExcel()">Export Excel Detail</button>
-            </div>
-          </div>
-
-          <div id="dd-kpi-summary" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:12px 0;"></div>
-
-          <div class="table-responsive">
-            <table class="data-table" id="dd-detail-table" style="font-size:12px;">
-              <thead>
-                <tr>
-                  <th>Tanggal</th>
-                  <th>Mill</th>
-                  <th>Dept / Posisi</th>
-                  <th>Emp No / Nama</th>
-                  <th>Ist (j)</th>
-                  <th>Shift (j)</th>
-                  <th>Span Kerja</th>
-                  <th>NPH</th>
-                  <th>BD</th>
-                  <th>Olah Eff</th>
-                  <th>Std Netto</th>
-                  <th>Aktual</th>
-                  <th>Selisih Netto</th>
-                  <th>Note / Status</th>
-                </tr>
-              </thead>
-              <tbody id="dd-detail-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
+</div>
+<div class="budget-box">
+<div class="budget-box__head">
+<span class="budget-step-num">2</span>
+<div>
+<h4>Mode Penyimpanan</h4>
+<p>Pilih cara menerapkan data budget dari file.</p>
+</div>
+</div>
+<div aria-label="Mode impor budget" class="mode-radios" role="radiogroup">
+<label class="mode-radio">
+<input checked="" name="budget-import-mode" type="radio" value="merge"/>
+<span>
+<strong>Gabung / Upsert</strong>
+<small>Tambah baru &amp; perbarui NIK di file. NIK lain tetap aman.</small>
+</span>
+</label>
+<label class="mode-radio">
+<input name="budget-import-mode" type="radio" value="replace"/>
+<span>
+<strong>Ganti Semua (Replace)</strong>
+<small>Hapus budget lama lalu ganti total dengan isi file baru.</small>
+</span>
+</label>
+</div>
+</div>
+</div>
+<input accept=".xlsx,.xls,.xlsm,.csv" hidden="" id="budget-file-input" type="file"/>
+<div aria-label="Pilih atau tarik file budget ke sini" class="budget-dropzone" id="budget-dropzone" role="button" tabindex="0">
+<div aria-hidden="true" class="budget-dropzone__icon">
+<svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24">
+<path d="M12 16V4m0 0l-4 4m4-4l4 4"></path>
+<path d="M20 16v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2"></path>
+</svg>
+</div>
+<div class="budget-dropzone__text">
+<strong id="budget-dropzone-title">Klik atau tarik file Excel/CSV Budget ke sini</strong>
+<span id="budget-dropzone-sub">Auto-deteksi header baris 1–15 • Tidak langsung menyimpan sebelum Anda klik Konfirmasi</span>
+</div>
+</div>
+<div class="budget-sheet-picker hidden" id="budget-sheet-picker">
+<label for="budget-sheet-select">Pilih Tab / Sheet Budget:</label>
+<select class="control-select control-select--compact" id="budget-sheet-select"></select>
+<span class="budget-sheet-meta" id="budget-sheet-meta"></span>
+</div>
+<div class="budget-preview-wrap hidden" id="budget-preview-wrap">
+<div class="budget-preview-summary" id="budget-preview-summary"></div>
+<div class="budget-warn-banner hidden" id="budget-replace-warning"></div>
+<div class="budget-preview-toolbar">
+<div aria-label="Filter preview" class="budget-preview-filters" id="budget-preview-filters" role="group">
+<button class="mini-pill is-active" data-preview-filter="ALL" type="button">Semua</button>
+<button class="mini-pill" data-preview-filter="CHANGED" type="button">Baru &amp; Berubah</button>
+<button class="mini-pill" data-preview-filter="ERROR" type="button">Error / Skip</button>
+<button class="mini-pill" data-preview-filter="UNMATCHED" type="button">Tidak Ada di Data</button>
+</div>
+<button class="btn btn--ghost btn--sm hidden" id="btn-download-budget-errors" type="button">
+                Download Baris Error (.xlsx)
+              </button>
+</div>
+<div class="budget-table-wrap">
+<table class="budget-table">
+<thead>
+<tr>
+<th class="is-num">#</th>
+<th>NIK</th>
+<th>Nama</th>
+<th class="is-num">Lama (Jam)</th>
+<th class="is-num">Baru (Jam)</th>
+<th class="is-num">Delta</th>
+<th class="is-num">Aktual</th>
+<th>Status Validasi</th>
+</tr>
+</thead>
+<tbody id="budget-preview-tbody"></tbody>
+</table>
+</div>
+<p class="budget-footnote" id="budget-preview-footnote"></p>
+<div class="budget-commit-bar">
+<button class="btn btn--ghost" id="btn-reset-budget-preview" type="button">Batal / Pilih File Lain</button>
+<button class="btn btn--primary" disabled="" id="btn-commit-budget" type="button">
+                Simpan Budget Valid (0 NIK)
+              </button>
+</div>
+</div>
+</div>
+<!-- Tab 2: Data Tersimpan -->
+<div class="budget-panel hidden" id="budget-panel-manage">
+<div class="budget-manage-toolbar">
+<div class="search-wrap search-wrap--flex">
+<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="11" cy="11" r="8"></circle>
+<line x1="21" x2="16.65" y1="21" y2="16.65"></line>
+</svg>
+<input autocomplete="off" id="budget-manage-search" placeholder="Cari NIK, nama, atau keterangan..." type="search"/>
+</div>
+<button class="btn btn--soft btn--sm" id="btn-export-budget-active" type="button">Export Budget (.xlsx)</button>
+<button class="btn btn--danger-outline btn--sm" id="btn-clear-all-budget" type="button">Hapus Semua Budget</button>
+</div>
+<div class="budget-table-wrap budget-table-wrap--tall">
+<table class="budget-table">
+<thead>
+<tr>
+<th>NIK</th>
+<th>Nama</th>
+<th class="is-num">Budget (Jam)</th>
+<th class="is-num">Aktual (Jam)</th>
+<th class="is-num">Sisa / Selisih</th>
+<th>Status</th>
+<th>Sumber / Update</th>
+<th class="is-right">Aksi</th>
+</tr>
+</thead>
+<tbody id="budget-manage-tbody"></tbody>
+</table>
+</div>
+<p class="budget-footnote" id="budget-manage-footnote"></p>
+</div>
+<!-- Tab 3: Riwayat Update -->
+<div class="budget-panel hidden" id="budget-panel-history">
+<div class="budget-history-list" id="budget-history-list"></div>
+</div>
+</div>
+</div>
+</div>
+<!-- Toast Notification -->
+<div aria-live="polite" class="toast" id="toast" role="status"></div>
+</div>
+</section>
 
       <!-- ================= VIEW A: DASHBOARD STATUS ID & RENCANA LEMBUR ================= -->
       <section id="view-rencana" class="view-section">
@@ -1431,7 +1809,8 @@
     });
 
   </script>
-  <script type="module" src="app.js?v=dd-excel-1"></script>
+  <script src="./budget-dashboard.js?v=sppl-build-dashboard-2"></script>
+  <script type="module" src="app.js?v=sppl-build-dashboard-2"></script>
   <script type="module" src="./security-watermark.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
