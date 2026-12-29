@@ -527,9 +527,8 @@ const ACTIVITY_STORAGE_PREFIX = "sppl_v7_last_activity_";
 const SUPER_ADMIN_USER_IDS = ["ADM99"];
 
 const ACCESS_PERMISSION_GROUPS = [
-  { key: "dashboard_detail", title: "Dashboard Perhitungan Detail", permissions: [
-    ["dashboard_detail.view", "Melihat Dashboard Perhitungan Detail (Shift, Istirahat 0/2 jam, NPH, BD, Note)"],
-    ["dashboard_detail.export", "Export Excel Dashboard Perhitungan Detail"]
+  { key: "dashboard", title: "Dashboard Analitik SPPL-MILL", permissions: [
+    ["dashboard.chart.view", "Melihat Dashboard Analitik (Import Excel, KPI, Grafik dan Rincian Data)"]
   ]},
   { key: "rencana", title: "Dashboard ID & Rencana Lembur", permissions: [
     ["rencana.view", "Melihat Dashboard dan daftar Rencana"],
@@ -1038,6 +1037,8 @@ function recommendedPermissionsForUser(user) {
       }, 0);
       permissions[key] = usedCount >= threshold;
     });
+    // Izin Dashboard harus dipilih eksplisit oleh Super Admin, bukan diwariskan dari mayoritas Role.
+    permissions["dashboard.chart.view"] = false;
     return { permissions, source: "majority", sampleCount, threshold };
   }
   return {
@@ -1249,7 +1250,8 @@ function canOpenAdminArea() {
 }
 
 function canOpenMainDashboard() {
-  return hasPermission("rencana.view") || hasPermission("realisasi.view") || hasPermission("approved.view");
+  // Dashboard Analitik adalah izin mandiri; izin operasional tidak otomatis membuka Dashboard.
+  return hasPermission("dashboard.chart.view");
 }
 
 window.canOpenSpplView = function (viewId) {
@@ -2462,6 +2464,7 @@ function persistCurrentSessionUser() {
   localStorage.setItem("sppl_v6_user", JSON.stringify(safeUser));
 }
 function clearUserScopedState() {
+  try { window.deactivateSpplBudgetDashboard?.(); } catch (error) { console.warn("Gagal menutup Dashboard lokal:", error); }
   stopGlobalClosingPeriodListener();
   stopMasterMillRegistryListener();
   applyMasterMillSnapshot(null);
@@ -10216,3 +10219,72 @@ window.exportDashboardDetailCsv = window.exportDashboardDetailExcel;
     window.renderMainDashboard = wrapped;
   }
 })();
+
+
+// =====================================================================
+// DASHBOARD ANALITIK BUILD — BRIDGE AMAN KE DATA SPPL YANG SUDAH DIIZINKAN
+// Hanya mengekspos ID karyawan, Mill, Department, tanggal dan Olah TBS.
+// Tidak melakukan query Firebase baru dan tidak mengubah modul operasional lain.
+// =====================================================================
+window.getSpplDashboardContext = function () {
+  if (!currentUser) return null;
+  const allowedMills = getUserAllowedMillCodes(currentUser, true)
+    .filter(code => canAccessMill(currentUser, code));
+  const allowedDepartments = ALL_8_DEPARTMENTS.filter(dept =>
+    isPersonaliaUser(currentUser) || canAccessDept(currentUser, dept)
+  );
+  const canUseApproved = hasPermission("approved.view");
+  const canUseRealisasi = hasPermission("realisasi.view");
+  const canUseMaster = hasPermission("master.view");
+  const deptAllowedForApproved = row => isPersonaliaUser(currentUser) || canAccessDept(currentUser, row.Department);
+  const deptAllowed = row => canAccessDept(currentUser, row.Department);
+
+  const employees = canUseMaster ? masterEmployees
+    .filter(row => canAccessMill(currentUser, row.Mill_Code) && (isPersonaliaUser(currentUser) || canAccessDept(currentUser, row.Department)))
+    .map(row => ({ EmployeeNo: String(row.EmployeeNo || ""), Mill_Code: String(row.Mill_Code || ""), Department: String(row.Department || "") }))
+    : [];
+
+  const approvedRows = canUseApproved ? allApproved
+    .filter(row => canAccessMill(currentUser, row.Mill_Code) && deptAllowedForApproved(row))
+    .map(row => ({
+      EmployeeNo: String(row.EmployeeNo || ""), Mill_Code: String(row.Mill_Code || ""),
+      Department: String(row.Department || ""), Tanggal_Lembur: String(row.Tanggal_Lembur || "").slice(0, 10),
+      Olah_TBS_Kg: parseOlahTbsKgInput(row.Olah_TBS_Kg).valid ? parseOlahTbsKgInput(row.Olah_TBS_Kg).value : null,
+      ID_Realisasi: String(row.ID_Realisasi || "")
+    })) : [];
+
+  const realisasiRows = canUseRealisasi ? allRealisasi
+    .filter(row => canAccessMill(currentUser, row.Mill_Code) && deptAllowed(row) && !String(row.Status_Realisasi || "").toLowerCase().startsWith("rejected"))
+    .map(row => ({
+      Mill_Code: String(row.Mill_Code || ""), Department: String(row.Department || ""),
+      Tanggal_Lembur: String(row.Tanggal_Lembur || "").slice(0, 10),
+      Olah_TBS_Kg: parseOlahTbsKgInput(row.Olah_TBS_Kg).valid ? parseOlahTbsKgInput(row.Olah_TBS_Kg).value : null,
+      ID_Realisasi: String(row.ID_Realisasi || ""), Status_Realisasi: String(row.Status_Realisasi || ""),
+      Details: (Array.isArray(row.Details) ? row.Details : Object.values(row.Details || {}))
+        .filter(detail => detail && typeof detail === "object")
+        .map(detail => ({ EmployeeNo: String(detail.EmployeeNo || "") }))
+    })) : [];
+
+  return {
+    userId: String(currentUser.User_ID || ""),
+    allowedMills,
+    allowedDepartments,
+    scopeValid: allowedMills.length > 0 && allowedDepartments.length > 0,
+    allDepartmentsAllowed: allowedDepartments.length === ALL_8_DEPARTMENTS.length,
+    employees,
+    approvedRows,
+    realisasiRows,
+    sourceFlags: { canUseApproved, canUseRealisasi, canUseMaster }
+  };
+};
+
+// Seluruh akses ke Dashboard hanya melalui izin dashboard.chart.view.
+// Perhitungan Detail lama sudah tidak dirender pada index Dashboard yang baru.
+window.renderMainDashboard = function () {
+  if (!currentUser || !canOpenMainDashboard()) {
+    window.deactivateSpplBudgetDashboard?.();
+    return false;
+  }
+  const context = window.getSpplDashboardContext?.();
+  return window.activateSpplBudgetDashboard?.(currentUser.User_ID, context);
+};
