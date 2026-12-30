@@ -5,24 +5,87 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <!-- PWA Manifest & Ikon -->
   <link rel="manifest" href="./manifest.json">
-  <meta name="theme-color" content="#198754">
+  <meta name="theme-color" content="#10B981">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="SPPL Mill">
-  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23198754'/><text x='50' y='72' font-size='64' text-anchor='middle'>🌴</text></svg>">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><defs><linearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'><stop offset='0%25' stop-color='%2322E58B'/><stop offset='55%25' stop-color='%2310B981'/><stop offset='100%25' stop-color='%23FF7A18'/></linearGradient></defs><rect width='100' height='100' rx='24' fill='url(%23g)'/><rect x='7' y='7' width='86' height='86' rx='18' fill='none' stroke='%23FFFFFF' stroke-opacity='0.4' stroke-width='2.5'/><text x='50' y='52' fill='%23FFFFFF' font-family='Arial,sans-serif' font-size='27' font-weight='900' text-anchor='middle' dominant-baseline='central'>SPPL</text></svg>">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><defs><linearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'><stop offset='0%25' stop-color='%2322E58B'/><stop offset='55%25' stop-color='%2310B981'/><stop offset='100%25' stop-color='%23FF7A18'/></linearGradient></defs><rect width='100' height='100' rx='24' fill='url(%23g)'/><rect x='7' y='7' width='86' height='86' rx='18' fill='none' stroke='%23FFFFFF' stroke-opacity='0.4' stroke-width='2.5'/><text x='50' y='52' fill='%23FFFFFF' font-family='Arial,sans-serif' font-size='27' font-weight='900' text-anchor='middle' dominant-baseline='central'>SPPL</text></svg>">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="SPPL Mill - Surat Perencanaan Penugasan Lembur">
+  <meta property="og:description" content="Sistem Perencanaan, Realisasi, Approval, dan Manajemen User Lembur (20 Mill).">
+  <meta property="og:image" content="./sppl-banner.jpg">
   <title>SPPL Mill - Sistem Perencanaan & Realisasi Lembur</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌴</text></svg>">
   <link rel="stylesheet" href="style.css?v=sppl-build-dashboard-2" />
   <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    .sppl-login-banner {
+      width: 100%;
+      margin: 0 auto 14px;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #080c12;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      box-shadow:
+        0 8px 24px rgba(16, 185, 129, 0.22),
+        0 4px 14px rgba(255, 122, 24, 0.18);
+    }
+    .sppl-login-banner img {
+      display: block;
+      width: 100%;
+      height: auto;
+      object-fit: contain;
+    }
+    .sppl-loading-banner {
+      width: 100%;
+      max-width: 240px;
+      margin: 0 auto 10px;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #080c12;
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      box-shadow: 0 6px 18px rgba(16, 185, 129, 0.18);
+    }
+    .sppl-loading-banner img {
+      display: block;
+      width: 100%;
+      height: auto;
+      object-fit: contain;
+    }
+    .brand-logo.brand-logo-sppl {
+      width: 38px;
+      height: 38px;
+      padding: 0;
+      background: transparent;
+      border: none;
+      border-radius: 10px;
+      overflow: hidden;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow:
+        0 0 12px rgba(16, 185, 129, 0.32),
+        0 0 6px rgba(255, 122, 24, 0.2);
+    }
+    .brand-logo.brand-logo-sppl svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+  </style>
 </head>
 <body>
 
   <!-- Layar loading dipakai saat login / pergantian akun; app-shell tetap tersembunyi hingga data siap. -->
   <div id="app-loading-screen" class="app-loading-screen hidden" role="status" aria-live="polite">
     <div class="app-loading-card">
+      <div class="sppl-loading-banner">
+        <img src="./sppl-banner.jpg" alt="SPPL - Surat Perencanaan Penugasan Lembur" />
+      </div>
       <div class="app-loading-spinner"></div>
       <strong id="app-loading-message">Memuat aplikasi...</strong>
       <small>SPPL MILL sedang menyiapkan sesi dan data sesuai hak akses.</small>
@@ -33,6 +96,9 @@
   <section id="login-screen" class="login-wrapper">
     <div class="login-card">
       <div class="login-header">
+        <div class="sppl-login-banner">
+          <img src="./sppl-banner.jpg" alt="SPPL - Surat Perencanaan Penugasan Lembur" />
+        </div>
         <span class="badge-version">SPPL MILL</span>
         <h1>Portal Manajemen Lembur</h1>
         <p>Sistem Perencanaan &amp; Realisasi Lembur (20 Mill)</p>
@@ -61,7 +127,20 @@
     <header class="top-navbar">
       <div class="topbar-upper">
         <div class="brand-area">
-          <div class="brand-logo">🌴</div>
+          <div class="brand-logo brand-logo-sppl" aria-hidden="true">
+            <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Logo SPPL">
+              <defs>
+                <linearGradient id="spplNavGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#22E58B" />
+                  <stop offset="55%" stop-color="#10B981" />
+                  <stop offset="100%" stop-color="#FF7A18" />
+                </linearGradient>
+              </defs>
+              <rect width="100" height="100" rx="24" fill="url(#spplNavGrad)" />
+              <rect x="7" y="7" width="86" height="86" rx="18" fill="none" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="2.5" />
+              <text x="50" y="52" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="27" font-weight="900" letter-spacing="0.5" text-anchor="middle" dominant-baseline="central">SPPL</text>
+            </svg>
+          </div>
           <div class="brand-divider"></div>
           <div class="brand-title">
             <span class="brand-main">SPPL</span><span class="brand-accent">MILL</span>
