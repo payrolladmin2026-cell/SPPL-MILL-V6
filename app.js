@@ -2982,6 +2982,25 @@ async function loadMasterEmployees() {
   }
 }
 
+// Posisi yang ditampilkan pada kartu Rencana/Realisasi harus berasal dari
+// Data_Master.Position. Position tersimpan pada detail tetap menjadi fallback
+// untuk akun yang tidak memiliki akses Master atau data historis lama.
+function getEmployeeMasterPosition(employeeOrNo, fallbackPosition = "") {
+  const employeeNo = typeof employeeOrNo === "object" && employeeOrNo !== null
+    ? String(employeeOrNo.EmployeeNo || "").trim().toUpperCase()
+    : String(employeeOrNo || "").trim().toUpperCase();
+  const storedPosition = typeof employeeOrNo === "object" && employeeOrNo !== null
+    ? String(employeeOrNo.Position || "").trim()
+    : String(fallbackPosition || "").trim();
+
+  const masterEmployee = employeeNo
+    ? masterEmployees.find(emp => String(emp.EmployeeNo || "").trim().toUpperCase() === employeeNo)
+    : null;
+  const masterPosition = String(masterEmployee?.Position || "").trim();
+
+  return masterPosition || storedPosition || String(fallbackPosition || "").trim() || "-";
+}
+
 // Listener realtime khusus notifikasi Rencana/Realisasi. Listener dibatasi ke Mill
 // yang boleh dibaca akun dan dihentikan saat logout/pergantian sesi.
 function stopRealtimeNotificationSync() {
@@ -4326,7 +4345,7 @@ function renderRealisasiModalRows() {
     return `
       <tr>
       <td><strong>${r.EmployeeNo}</strong></td>
-      <td>${r.Nama_Karyawan} <small style="color:#64748b;">(${r.Code || "-"})</small>${spBadgeRea}</td>
+      <td>${r.Nama_Karyawan} <small style="color:#64748b;">(${escapeHtml(getEmployeeMasterPosition(r))})</small>${spBadgeRea}</td>
       <td style="min-width:190px;max-width:220px;vertical-align:top;">
         <select style="display:block;width:100%;max-width:210px;padding:5px 6px;font-size:0.82rem;" onchange="onRealisasiStatusChange(${idx}, this.value)">
           ${statusOptionsHtml}
@@ -4754,7 +4773,7 @@ window.openDetailModal = async function (type, docId) {
         <tr style="${rowStatus === "Rejected" ? "background:#fff1f2;" : (rowStatus === "Pending" && isApproverAbovePj ? "background:#fffbeb;" : "")}">
           <td>${i + 1}</td>
           <td><strong>${d.EmployeeNo}</strong></td>
-          <td>${d.Nama_Karyawan} <small style="color:#64748b;">(${d.Code || "-"})</small></td>
+          <td>${d.Nama_Karyawan} <small style="color:#64748b;">(${escapeHtml(getEmployeeMasterPosition(d))})</small></td>
           <td><span class="role-pill">${d.Status_Kerja || "LEMBUR"}</span></td>
           <td class="approval-time-cell approval-time-start">${isEditable ? `<input type="text" inputmode="numeric" maxlength="5" class="approval-time-input" value="${escapeHtml(d[startField] || "00:00")}" onfocus="this.select()" oninput="handleQuickTimeMask(this)" onblur="updateDetailEditTime(${i}, '${startField}', '${endField}', '${totalField}', this)" />` : `<span class="approval-time-value">${escapeHtml(d[startField] || "00:00")}</span>`}</td>
           <td class="approval-time-cell approval-time-end">${isEditable ? `<input type="text" inputmode="numeric" maxlength="5" class="approval-time-input" value="${escapeHtml(d[endField] || "00:00")}" onfocus="this.select()" oninput="handleQuickTimeMask(this)" onblur="updateDetailEditTime(${i}, '${endField}', '${endField}', '${totalField}', this)" />` : `<span class="approval-time-value">${escapeHtml(d[endField] || "00:00")}</span>`}</td>
