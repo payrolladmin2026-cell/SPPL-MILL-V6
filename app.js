@@ -4512,7 +4512,7 @@ document.getElementById("form-realisasi")?.addEventListener("submit", async (e) 
 });
 
 // =========================================================================
-// 9. MODAL DETAIL: APPROVE & REJECT PER BARIS, APPROVE 00:00 & SINKRON REVISI
+// 9. MODAL DETAIL: APPROVE & REJECT PER NAMA, SINKRON REVISI
 // =========================================================================
 window.autoFormatJamInput = function (el) {
   let digits = String(el.value || "").replace(/\D/g, "").slice(0, 4);
@@ -4713,23 +4713,12 @@ window.openDetailModal = async function (type, docId) {
     const descField = isPlan ? "Detail_Rencana_Pekerjaan" : "Detail_Realisasi_Pekerjaan";
 
     const pendingCount = activeDetailEditRows.filter(r => (r.Row_Approval || "Pending") === "Pending").length;
-    const zeroPendingRows = activeDetailEditRows.filter(r =>
-      (r.Row_Approval || "Pending") === "Pending" &&
-      (String(r[totalField] || "00:00").trim() === "00:00" || String(r[totalField] || "").trim() === "")
-    );
-    const zeroTotalRows = activeDetailEditRows.filter(r =>
-      (r.Row_Approval || "Pending") !== "Rejected" &&
-      (String(r[totalField] || "00:00").trim() === "00:00" || String(r[totalField] || "").trim() === "")
-    );
-    const allZeroChecked = zeroTotalRows.length > 0 && zeroPendingRows.length === 0;
 
     const rowsHtml = activeDetailEditRows.map((d, i) => {
       const currentDesc = String(d[descField] ?? d.Detail_Rencana_Pekerjaan ?? "");
       d[descField] = currentDesc;
       const safeDesc = escapeHtml(currentDesc);
       const rowStatus = d.Row_Approval || "Pending";
-      const rowTotal = String(d[totalField] || "00:00").trim();
-      const isZeroRow = rowTotal === "00:00" || rowTotal === "";
 
       const rowBadgeStyle = rowStatus === "Approved"
         ? "background:#dcfce7;color:#166534;"
@@ -4737,19 +4726,11 @@ window.openDetailModal = async function (type, docId) {
           ? "background:#fee2e2;color:#991b1b;"
           : "background:#fef3c7;color:#92400e;";
 
-      const zeroCheckboxHtml = (canApproveCurrentStage && isZeroRow && rowStatus !== "Rejected")
-        ? `<label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#0369a1;cursor:pointer;margin-right:4px;" title="Centang untuk Approve otomatis baris 00:00">
-             <input type="checkbox" ${rowStatus === "Approved" ? "checked" : ""} onchange="toggleZeroRowApproval(${i}, this.checked)" />
-             00:00
-           </label>`
-        : "";
-
       const rowActionCol = (canApproveCurrentStage || canRejectCurrentStage) ? `
         <td class="approval-row-actions-cell" style="white-space:nowrap;">
           <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
-            ${zeroCheckboxHtml}
-            ${canApproveCurrentStage ? `<button type="button" class="btn btn-sm btn-success" onclick="setDetailRowDecision(${i}, 'Approved')">✅ Approve</button>` : ""}
-            ${canRejectCurrentStage ? `<button type="button" class="btn btn-sm btn-danger" onclick="setDetailRowDecision(${i}, 'Rejected')">❌ Reject</button>` : ""}
+            ${canApproveCurrentStage ? `<button type="button" class="btn btn-sm btn-success" onclick="setDetailRowDecision(${i}, 'Approved')">✅ Approve Nama Ini</button>` : ""}
+            ${canRejectCurrentStage ? `<button type="button" class="btn btn-sm btn-danger" onclick="setDetailRowDecision(${i}, 'Rejected')">❌ Reject Nama Ini</button>` : ""}
           </div>
           <div style="margin-top:4px;"><span class="role-pill" style="${rowBadgeStyle}">${rowStatus}</span></div>
         </td>
@@ -4916,27 +4897,13 @@ window.openDetailModal = async function (type, docId) {
     `;
   }
 
-    const zeroQuickActionHtml = canApproveCurrentStage && zeroTotalRows.length > 0 ? `
-      <label style="display:inline-flex;align-items:center;gap:6px;background:#e0f2fe;border:1px solid #7dd3fc;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:600;color:#0369a1;cursor:pointer;">
-        <input type="checkbox" ${allZeroChecked ? "checked" : ""} onchange="toggleAllZeroRowsApproval(this.checked)" />
-        Centang Semua 00:00 (${zeroTotalRows.length} Nama)
-      </label>
-      <button type="button" class="btn btn-sm btn-primary" onclick="approveZeroDurationRows()" ${zeroPendingRows.length === 0 ? "disabled" : ""}>
-        ✅ Approve 00:00 (${zeroPendingRows.length})
-      </button>
-    ` : "";
-
     document.getElementById("modal-detail-body").innerHTML = `
       <p style="margin-bottom:8px;"><strong>Mill:</strong> ${item.Mill_Code} | <strong>Department:</strong> ${item.Department} | <strong>Tanggal Lembur:</strong> ${item.Tanggal_Lembur}</p>
       <p style="font-size:12px;color:#475569;margin-bottom:10px;"><strong>Jejak Approval:</strong> ${buildApprovalChainSummary(isPlan ? item : null, isPlan ? null : item)}</p>
       ${asistenLate ? `<div class="alert-error" style="margin-bottom:10px;">⛔ Batas waktu Approval Realisasi oleh Asisten (H+1 Pukul 10:00) telah terlewati!</div>` : ""}
       ${(canApproveCurrentStage || canRejectCurrentStage) ? `
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:#eff6ff;border:1px solid #bfdbfe;padding:8px 12px;border-radius:8px;margin-bottom:10px;">
-          <span style="font-size:12px;color:#1e3a8a;">✏️ Wajib selesaikan <strong>Approve / Reject</strong> untuk semua nama (${pendingCount > 0 ? `<strong style="color:#b91c1c;">Sisa ${pendingCount} Pending</strong>` : `<strong style="color:#15803d;">Semua Sudah Diputuskan ✓</strong>`}).</span>
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            ${zeroQuickActionHtml}
-            ${canApproveCurrentStage ? `<button type="button" class="btn btn-sm btn-success" onclick="approveAllDetailRows()">✅ Approve Semua Nama</button>` : ""}
-          </div>
+        <div style="background:#eff6ff;border:1px solid #bfdbfe;padding:8px 12px;border-radius:8px;margin-bottom:10px;">
+          <span style="font-size:12px;color:#1e3a8a;">✏️ Tentukan <strong>Approve</strong> atau <strong>Reject</strong> pada kartu setiap karyawan. ${pendingCount > 0 ? `<strong style="color:#b91c1c;">Sisa ${pendingCount} nama Pending</strong>` : `<strong style="color:#15803d;">Semua nama sudah diputuskan ✓</strong>`}</span>
         </div>
       ` : ""}
       ${olahSummaryHtml}
@@ -5008,36 +4975,6 @@ window.openDetailModal = async function (type, docId) {
     if (totalEl) totalEl.textContent = row.Total_Jam_Realisasi;
   };
 
-  window.toggleZeroRowApproval = (idx, isChecked) => {
-    if (!requirePermission(`${moduleKey}.approve_${currentStage}`, "Izin approval tahap ini belum diberikan.", actionScope)) return;
-    activeDetailEditRows[idx].Row_Approval = isChecked ? "Approved" : "Pending";
-    renderDetailEditor();
-  };
-
-  window.toggleAllZeroRowsApproval = (isChecked) => {
-    if (!requirePermission(`${moduleKey}.approve_${currentStage}`, "Izin approval tahap ini belum diberikan.", actionScope)) return;
-    const totalField = isPlan ? "Total_Jam_Rencana" : "Total_Jam_Realisasi";
-    activeDetailEditRows.forEach(r => {
-      const tot = String(r[totalField] || "00:00").trim();
-      if ((tot === "00:00" || tot === "") && (r.Row_Approval || "Pending") !== "Rejected") {
-        r.Row_Approval = isChecked ? "Approved" : "Pending";
-      }
-    });
-    renderDetailEditor();
-  };
-
-  window.approveZeroDurationRows = () => {
-    if (!requirePermission(`${moduleKey}.approve_${currentStage}`, "Izin approval tahap ini belum diberikan.", actionScope)) return;
-    const totalField = isPlan ? "Total_Jam_Rencana" : "Total_Jam_Realisasi";
-    activeDetailEditRows.forEach(r => {
-      const tot = String(r[totalField] || "00:00").trim();
-      if ((tot === "00:00" || tot === "") && (r.Row_Approval || "Pending") === "Pending") {
-        r.Row_Approval = "Approved";
-      }
-    });
-    renderDetailEditor();
-  };
-
   window.setDetailRowDecision = (idx, decision) => {
     const action = decision === "Rejected" ? `reject_${currentStage}` : `approve_${currentStage}`;
     if (!currentStage || !requirePermission(`${moduleKey}.${action}`, "Izin keputusan baris belum diberikan.", actionScope)) return;
@@ -5054,16 +4991,6 @@ window.openDetailModal = async function (type, docId) {
         activeDetailEditRows[idx].Batal = true;
       }
     }
-    renderDetailEditor();
-  };
-
-  window.approveAllDetailRows = () => {
-    if (!requirePermission(`${moduleKey}.approve_${currentStage}`, "Izin approval tahap ini belum diberikan.", actionScope)) return;
-    activeDetailEditRows.forEach(r => {
-      if ((r.Row_Approval || "Pending") === "Pending") {
-        r.Row_Approval = "Approved";
-      }
-    });
     renderDetailEditor();
   };
 
@@ -5193,7 +5120,7 @@ window.processApproval = async function (type, docId, nextStatus, stage) {
   const pendingRows = activeDetailEditRows.filter(r => (r.Row_Approval || "Pending") === "Pending");
   if (pendingRows.length > 0) {
     const sampleNames = pendingRows.slice(0, 3).map(r => r.Nama_Karyawan).join(", ");
-    alert(`Tidak dapat Approve dokumen! Masih ada ${pendingRows.length} karyawan berstatus "Pending" (${sampleNames}${pendingRows.length > 3 ? ", ..." : ""}).\n\nSilakan klik "Approve" / "Approve 00:00" / "Reject" pada setiap nama terlebih dahulu.`);
+    alert(`Tidak dapat Approve dokumen! Masih ada ${pendingRows.length} karyawan berstatus "Pending" (${sampleNames}${pendingRows.length > 3 ? ", ..." : ""}).\n\nSilakan klik "Approve Nama Ini" atau "Reject Nama Ini" pada setiap kartu karyawan terlebih dahulu.`);
     return;
   }
 
@@ -6110,26 +6037,48 @@ document.getElementById("btn-export-pdf")?.addEventListener("click", () => {
     const jamMulaiBreakdown = (hasBreakdownDept && statusBreakdownRaw === "Ada Break Down") ? (primaryRea.Jam_Mulai_Breakdown || firstRow.Jam_Mulai_Breakdown || "00:00") : "00:00";
     const jamSelesaiBreakdown = (hasBreakdownDept && statusBreakdownRaw === "Ada Break Down") ? (primaryRea.Jam_Selesai_Breakdown || firstRow.Jam_Selesai_Breakdown || "00:00") : "00:00";
 
-    const planDibuatRaw = primaryPlan.Created_By_Name || primaryPlan.Created_By;
-    const planDiperiksaRaw = primaryPlan.Approved_KTU_By || primaryPlan.Approved_Asisten_By;
-    const planDisetujuiRaw = primaryPlan.Approved_MM_By;
-    const reaDibuatRaw = primaryRea.Created_By_Name || primaryRea.Created_By;
-    const reaDiperiksaRaw = primaryRea.Approved_KTU_By || primaryRea.Approved_Asisten_By;
-    const reaDisetujuiRaw = primaryRea.Approved_MM_By;
+    // Approval PDF dipisahkan sesuai alur yang benar: PJ > Asisten Proses > KTU > MM/Askep.
+    // Department tanpa tahap Asisten tetap menggunakan tiga kolom approval.
+    const needAsistenSignature = requiresAsistenStep(departmentVal);
+    const buildSignatureCell = record => {
+      const finalRole = record.Approved_Final_By_Role || "MM/Askep";
+      const signers = [
+        {
+          label: "Dibuat Oleh (PJ)",
+          name: record.Created_By_Name || record.Created_By,
+          time: record.Created_At,
+          align: "s-left"
+        }
+      ];
+      if (needAsistenSignature) {
+        signers.push({
+          label: "Disetujui Oleh (Asisten Proses)",
+          name: record.Approved_Asisten_By,
+          time: record.Approved_Asisten_At,
+          align: ""
+        });
+      }
+      signers.push(
+        {
+          label: "Diperiksa Oleh (KTU)",
+          name: record.Approved_KTU_By,
+          time: record.Approved_KTU_At,
+          align: ""
+        },
+        {
+          label: `Disetujui Oleh (${finalRole})`,
+          name: record.Approved_MM_By || record.Approved_Final_By_Name,
+          time: record.Approved_Final_At || record.Approved_MM_At_Time || record.Approved_MM_At,
+          align: "s-right"
+        }
+      );
 
-    const planDibuat = cleanSignerName(planDibuatRaw);
-    const planDiperiksa = cleanSignerName(planDiperiksaRaw);
-    const planDisetujui = cleanSignerName(planDisetujuiRaw);
-    const reaDibuat = cleanSignerName(reaDibuatRaw);
-    const reaDiperiksa = cleanSignerName(reaDiperiksaRaw);
-    const reaDisetujui = cleanSignerName(reaDisetujuiRaw);
-
-    const planStampDibuat = buildDigitalStamp(planDibuatRaw, primaryPlan.Created_At, "s-left");
-    const planStampDiperiksa = buildDigitalStamp(planDiperiksaRaw, primaryPlan.Approved_KTU_At || primaryPlan.Approved_Asisten_At, "");
-    const planStampDisetujui = buildDigitalStamp(planDisetujuiRaw, primaryPlan.Approved_MM_At_Time || primaryPlan.Approved_MM_At, "s-right");
-    const reaStampDibuat = buildDigitalStamp(reaDibuatRaw, primaryRea.Created_At, "s-left");
-    const reaStampDiperiksa = buildDigitalStamp(reaDiperiksaRaw, primaryRea.Approved_KTU_At || primaryRea.Approved_Asisten_At, "");
-    const reaStampDisetujui = buildDigitalStamp(reaDisetujuiRaw, primaryRea.Approved_MM_At_Time || primaryRea.Approved_MM_At, "s-right");
+      const signClass = signers.length === 4 ? "sign-four" : "sign-three";
+      const labelsHtml = signers.map(s => `<td class="${s.align}">${escapeHTML(s.label)}</td>`).join("");
+      const stampsHtml = signers.map(s => buildDigitalStamp(s.name, s.time, s.align)).join("");
+      const namesHtml = signers.map(s => `<td class="${s.align}"><span class="sign-name">${cleanSignerName(s.name)}</span></td>`).join("");
+      return `<td class="sign-half"><table class="sign-inner ${signClass}"><tr>${labelsHtml}</tr><tr>${stampsHtml}</tr><tr>${namesHtml}</tr></table></td>`;
+    };
 
     const metaHtml = isOlahDept ? `
       <table class="meta-grid">
@@ -6170,16 +6119,8 @@ document.getElementById("btn-export-pdf")?.addEventListener("click", () => {
       const signaturesHtml = isLastPageForDate ? `
         <table class="sign-table">
           <tr>
-            <td class="sign-half"><table class="sign-inner">
-              <tr><td class="s-left">Dibuat Oleh</td><td>Diperiksa Oleh</td><td class="s-right">Disetujui Oleh</td></tr>
-              <tr>${planStampDibuat}${planStampDiperiksa}${planStampDisetujui}</tr>
-              <tr><td class="s-left"><span class="sign-name">${planDibuat}</span></td><td><span class="sign-name">${planDiperiksa}</span></td><td class="s-right"><span class="sign-name">${planDisetujui}</span></td></tr>
-            </table></td>
-            <td class="sign-half right-half"><table class="sign-inner">
-              <tr><td class="s-left">Dibuat Oleh</td><td>Diperiksa Oleh</td><td class="s-right">Disetujui Oleh</td></tr>
-              <tr>${reaStampDibuat}${reaStampDiperiksa}${reaStampDisetujui}</tr>
-              <tr><td class="s-left"><span class="sign-name">${reaDibuat}</span></td><td><span class="sign-name">${reaDiperiksa}</span></td><td class="s-right"><span class="sign-name">${reaDisetujui}</span></td></tr>
-            </table></td>
+            ${buildSignatureCell(primaryPlan)}
+            ${buildSignatureCell(primaryRea).replace('class="sign-half"', 'class="sign-half right-half"')}
           </tr>
         </table>` : "";
 
@@ -6243,7 +6184,12 @@ document.getElementById("btn-export-pdf")?.addEventListener("click", () => {
   .sign-half { width: 50%; vertical-align: top; padding: 5px 10px 6px; }
   .sign-half.right-half { border-left: 1.5px solid #000; }
   .sign-inner { width: 100%; border-collapse: collapse; }
-  .sign-inner td { width: 33.33%; text-align: center; vertical-align: top; font-size: 8.8px; }
+  .sign-inner td { width: 33.33%; text-align: center; vertical-align: top; font-size: 8.2px; overflow-wrap: anywhere; }
+  .sign-inner.sign-four td { width: 25%; }
+  .sign-inner.sign-three td { width: 33.33%; }
+  .sign-inner tr:first-child td { padding: 0 2px 2px; font-weight: 700; line-height: 1.2; }
+  .sign-inner tr:nth-child(2) td { padding: 2px 1px; }
+  .sign-inner tr:last-child td { padding: 1px 2px 0; }
   .sign-inner td.s-left { text-align: left; } .sign-inner td.s-right { text-align: right; }
   .sign-name { font-weight: 600; text-decoration: underline; }
   .print-meta { margin-top: 6px; font-size: 8px; color: #475569; text-align: left; }
