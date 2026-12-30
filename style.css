@@ -7794,3 +7794,43 @@ body {
   #sppl-build-dashboard .sppl-date-control { width:100%; }
 }
 @media (max-width: 420px) { #sppl-build-dashboard .kpi-grid { grid-template-columns:1fr; } }
+
+/* =====================================================================
+   SPPL BANNER — LIGHT GLASS BLEND
+   ===================================================================== */
+.login-card {
+  padding: 20px 22px 26px;
+}
+
+.sppl-login-banner,
+.sppl-loading-banner {
+  width: 100%;
+  padding: 0 !important;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+
+.sppl-login-banner {
+  margin: 0 auto 10px !important;
+}
+
+.sppl-loading-banner {
+  max-width: 240px;
+  margin: 0 auto 8px !important;
+}
+
+.sppl-login-banner img,
+.sppl-loading-banner img {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  mix-blend-mode: multiply;
+}
