@@ -7834,3 +7834,81 @@ body {
   box-shadow: none !important;
   mix-blend-mode: multiply;
 }
+
+
+/* ================= MASTER KARYAWAN: FILTER & SORT HEADER ================= */
+#view-master-karyawan .master-karyawan-filters {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: min(100%, 900px);
+}
+#view-master-karyawan .master-filter-control {
+  min-width: 150px;
+  max-width: 230px;
+  min-height: 40px;
+  padding: 8px 11px;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--text, #1e293b);
+  font: inherit;
+  font-size: 0.82rem;
+}
+#view-master-karyawan .master-filter-search {
+  flex: 1 1 220px;
+  max-width: 280px;
+}
+#view-master-karyawan .master-sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#view-master-karyawan .master-sort-button:hover,
+#view-master-karyawan .master-sort-button:focus-visible {
+  background: rgba(16, 185, 129, 0.10);
+  outline: none;
+}
+#view-master-karyawan .master-sort-button.is-sorted {
+  color: #047857;
+}
+#view-master-karyawan .master-sort-indicator {
+  display: inline-flex;
+  min-width: 12px;
+  justify-content: center;
+  color: #64748b;
+  font-size: 0.78rem;
+}
+#view-master-karyawan .master-sort-button.is-sorted .master-sort-indicator {
+  color: #059669;
+}
+@media (max-width: 760px) {
+  #view-master-karyawan .master-karyawan-filters {
+    justify-content: stretch;
+    width: 100%;
+  }
+  #view-master-karyawan .master-filter-control,
+  #view-master-karyawan .master-filter-search {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+  }
+  #view-master-karyawan .master-sort-button {
+    font-size: 0.72rem;
+    gap: 2px;
+    padding: 1px;
+  }
+}
