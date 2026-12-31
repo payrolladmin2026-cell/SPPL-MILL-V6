@@ -474,6 +474,7 @@ function buildDetailRealisasiExcel(d) {
 // =========================================================================
 let currentUser = null;
 let masterEmployees = [];
+let masterSortState = { key: "Created_At", direction: "desc" };
 let allRencana = [];
 let allRealisasi = [];
 let allApproved = [];
@@ -2358,7 +2359,7 @@ window.syncFromGoogleSheets = async function (showAlert = false) {
   }
 
   try {
-    const res = await fetch(`${GOOGLE_SHEETS_WEBHOOK_URL}?action=all`);
+    const res = await fetch(`${GOOGLE_SHEETS_WEBHOOK_URL}?action=all&_=${Date.now()}`, { cache: "no-store" });
     const json = await res.json();
 
     if (json.status === "OK") {
@@ -2432,16 +2433,24 @@ window.syncFromGoogleSheets = async function (showAlert = false) {
 
       // Hitung akun unik berdasarkan User_ID yang menjadi key di Firebase.
       countUsers = Object.keys(usersObj).length;
+      window.lastDataMasterSyncCount = countMaster;
 
       // Google Sheets / tab Users adalah sumber utama daftar akun.
       // set() menggantikan daftar akun agar User_ID yang telah dihapus dari Sheet
       // tidak tertinggal di Firebase. Metadata akun yang masih terdaftar sudah
       // dipertahankan melalui previousUser; node lain tidak disentuh.
       if (countUsers > 0) await set(ref(db, "Users"), usersObj);
-      if (countMaster > 0) await set(ref(db, "Data_Master"), masterObj);
+
+      // Google Sheets / tab Data_Master adalah sumber utama daftar karyawan.
+      // Sengaja tetap set() ketika countMaster === 0: jika Admin memang
+      // mengosongkan Data_Master di Sheets, Firebase juga harus dikosongkan.
+      // Operasi ini hanya mengganti node Data_Master, bukan transaksi/riwayat lain.
+      if (Array.isArray(json.Data_Master)) {
+        await set(ref(db, "Data_Master"), masterObj);
+      }
 
       if (showAlert) {
-        alert(`Sinkronisasi Google Sheets Berhasil!\n• ${countUsers} Akun Users diperbarui\n• ${countMaster} Karyawan Data_Master diperbarui`);
+        alert(`Sinkronisasi Google Sheets Berhasil!\n• ${countUsers} Akun Users diperbarui\n• ${countMaster} Karyawan Data_Master diperbarui${countMaster === 0 ? "\n• Data_Master Firebase dikosongkan mengikuti Google Sheets" : ""}`);
       }
       return true;
     }
@@ -3126,7 +3135,12 @@ window.refreshAllSystemData = async function (showAlert = true) {
       document.querySelectorAll(".view-section").forEach(sec => sec.classList.add("hidden"));
       document.getElementById("view-no-access")?.classList.remove("hidden");
     }
-    if (showAlert) alert("Refresh Semua Data berhasil: Users, Data_Master, hak akses, dan data operasional telah diperbarui.");
+    if (showAlert) {
+      const masterSyncNote = window.lastDataMasterSyncCount === 0
+        ? "\n• Data_Master di Google Sheets kosong; daftar karyawan Firebase ikut dikosongkan."
+        : `\n• ${window.lastDataMasterSyncCount || 0} data karyawan tersinkron.`;
+      alert("Refresh Semua Data berhasil: Users, Data_Master, hak akses, dan data operasional telah diperbarui." + masterSyncNote);
+    }
     return true;
   } catch (err) {
     console.error("Refresh Semua Data gagal:", err);
@@ -8009,29 +8023,133 @@ document.getElementById("form-mutasi-karyawan")?.addEventListener("submit", asyn
   alert(`Mutasi berhasil! ${latestEmployee.Nama_Karyawan} (${nik}) kini ditempatkan di ${millTujuan} — ${deptTujuan}.`);
 });
 
+const MASTER_SORTABLE_FIELDS = new Set([
+  "EmployeeNo", "Absen", "Nama_Karyawan", "Mill_Code", "Department",
+  "Position", "Tanggal_Lahir", "TMK", "Status_Karyawan", "Code"
+]);
+
+function getVisibleMasterEmployeesForCurrentUser() {
+  return masterEmployees.filter(e => {
+    if (!canAccessMill(currentUser, e.Mill_Code)) return false;
+    if (!isPersonaliaUser(currentUser) && !canAccessDept(currentUser, e.Department)) return false;
+    return true;
+  });
+}
+
+function escapeMasterFilterValue(value) {
+  return String(value ?? "").replace(/[&<>"']/g, ch => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[ch]);
+}
+
+function refreshMasterEmployeeFilterOptions() {
+  const visible = getVisibleMasterEmployeesForCurrentUser();
+  const filters = [
+    {
+      element: document.getElementById("filter-emp-mill"),
+      field: "Mill_Code",
+      allLabel: "Semua Mill Code"
+    },
+    {
+      element: document.getElementById("filter-emp-department"),
+      field: "Department",
+      allLabel: "Semua Department"
+    }
+  ];
+
+  filters.forEach(({ element, field, allLabel }) => {
+    if (!element) return;
+    const previous = element.value || "ALL";
+    const values = [...new Set(visible
+      .map(row => String(row[field] || "").trim())
+      .filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, "id", { numeric: true, sensitivity: "base" }));
+
+    element.innerHTML = `<option value="ALL">${allLabel}</option>` + values.map(value =>
+      `<option value="${escapeMasterFilterValue(value)}">${escapeMasterFilterValue(value)}</option>`
+    ).join("");
+    element.value = values.includes(previous) ? previous : "ALL";
+  });
+}
+
+function getMasterSortValue(row, key) {
+  const raw = row?.[key];
+  if (raw === null || raw === undefined || raw === "") return "";
+  if (key === "Tanggal_Lahir" || key === "TMK" || key === "Created_At") {
+    const parsed = parseIsoDateLocal(String(raw)) || new Date(raw);
+    return Number.isNaN(parsed.getTime()) ? String(raw).toLocaleLowerCase("id") : parsed.getTime();
+  }
+  if (key === "Absen") {
+    const digits = String(raw).replace(/[^0-9.-]/g, "");
+    return digits && Number.isFinite(Number(digits)) ? Number(digits) : String(raw).toLocaleLowerCase("id");
+  }
+  return String(raw).trim().toLocaleLowerCase("id");
+}
+
+function getMasterSortIndicator(key) {
+  if (masterSortState.key !== key) return "↕";
+  return masterSortState.direction === "asc" ? "↑" : "↓";
+}
+
+window.sortMasterKaryawanTable = function (key) {
+  if (!MASTER_SORTABLE_FIELDS.has(key)) return;
+  if (masterSortState.key === key) {
+    masterSortState.direction = masterSortState.direction === "asc" ? "desc" : "asc";
+  } else {
+    masterSortState = { key, direction: "asc" };
+  }
+  window.renderMasterKaryawanTable();
+};
+
 window.renderMasterKaryawanTable = function () {
   if (!hasPermission("master.view")) return;
   const tbody = document.getElementById("master-karyawan-tbody");
   if (!tbody) return;
 
-  const search = (document.getElementById("filter-emp-search")?.value || "").toLowerCase();
+  refreshMasterEmployeeFilterOptions();
+  const search = (document.getElementById("filter-emp-search")?.value || "").trim().toLocaleLowerCase("id");
   const stFilter = document.getElementById("filter-emp-status")?.value || "ALL";
+  const millFilter = document.getElementById("filter-emp-mill")?.value || "ALL";
+  const deptFilter = document.getElementById("filter-emp-department")?.value || "ALL";
 
-  const list = masterEmployees
+  const list = getVisibleMasterEmployeesForCurrentUser()
     .filter(e => {
-      if (!canAccessMill(currentUser, e.Mill_Code)) return false;
-      if (!isPersonaliaUser(currentUser) && !canAccessDept(currentUser, e.Department)) return false;
-      if (stFilter !== "ALL" && e.Status_Karyawan !== stFilter) return false;
+      if (stFilter !== "ALL" && String(e.Status_Karyawan || "") !== stFilter) return false;
+      if (millFilter !== "ALL" && String(e.Mill_Code || "").trim() !== millFilter) return false;
+      if (deptFilter !== "ALL" && String(e.Department || "").trim() !== deptFilter) return false;
       if (search) {
-        const hay = `${e.EmployeeNo} ${e.Nama_Karyawan} ${e.Department} ${e.Position}`.toLowerCase();
+        const hay = `${e.EmployeeNo} ${e.Absen} ${e.Nama_Karyawan} ${e.Mill_Code} ${e.Department} ${e.Position} ${e.Code}`.toLocaleLowerCase("id");
         if (!hay.includes(search)) return false;
       }
       return true;
-    })
-    .sort((a, b) => String(b.Created_At || "").localeCompare(String(a.Created_At || "")));
+    });
+
+  const sortKey = masterSortState.key;
+  const direction = masterSortState.direction === "desc" ? -1 : 1;
+  list.sort((a, b) => {
+    const av = getMasterSortValue(a, sortKey);
+    const bv = getMasterSortValue(b, sortKey);
+    let comparison;
+    if (typeof av === "number" && typeof bv === "number") comparison = av - bv;
+    else comparison = String(av).localeCompare(String(bv), "id", { numeric: true, sensitivity: "base" });
+    if (comparison === 0) {
+      comparison = String(a.Nama_Karyawan || "").localeCompare(String(b.Nama_Karyawan || ""), "id", { sensitivity: "base" });
+    }
+    return comparison * direction;
+  });
+
+  // Perbarui indikator arah urut di setiap header.
+  document.querySelectorAll("#view-master-karyawan [data-master-sort]").forEach(button => {
+    const key = button.dataset.masterSort;
+    const active = masterSortState.key === key;
+    button.classList.toggle("is-sorted", active);
+    button.setAttribute("aria-label", `Urutkan ${button.dataset.label || key} ${active && masterSortState.direction === "asc" ? "Z ke A" : "A ke Z"}`);
+    const indicator = button.querySelector(".master-sort-indicator");
+    if (indicator) indicator.textContent = getMasterSortIndicator(key);
+  });
 
   if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="12" style="text-align:center;color:#64748b;">Tidak ada data karyawan sesuai filter.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="12" style="text-align:center;color:#64748b;padding:24px;">Tidak ada data karyawan sesuai filter.</td></tr>`;
     return;
   }
 
@@ -8718,36 +8836,253 @@ document.getElementById("form-create-user")?.addEventListener("submit", async (e
 // Pembuatan akun awal 20 Mill dilakukan melalui fungsi Apps Script pemilik spreadsheet.
 // Tidak ada endpoint pembuatan massal publik dari browser.
 
-function importExcelToRTDB(file, nodeName, keyCol) {
+// =========================================================================
+// IMPORT MANUAL USERS & DATA_MASTER — EXCEL XLSX SAJA
+// Template dibuat langsung dari struktur resmi tab Google Sheets.
+// Import melakukan upsert ke Firebase dan tidak menghapus akun/data lain.
+// =========================================================================
+const MANUAL_IMPORT_SCHEMAS = {
+  Users: {
+    title: "Template Import Users SPPL MILL",
+    sheetName: "Users",
+    keyCol: "User_ID",
+    headers: ["User_ID", "Nama_Lengkap", "Password", "Role", "Jabatan_Spesifik", "Mill_Code", "Department", "Status_Aktif"],
+    required: ["User_ID", "Nama_Lengkap", "Role", "Jabatan_Spesifik", "Mill_Code", "Department", "Status_Aktif"],
+    descriptions: {
+      User_ID: ["Ya", "ID akun unik. Gunakan format teks, contoh K05_ASP1."],
+      Nama_Lengkap: ["Ya", "Nama yang ditampilkan pada aplikasi."],
+      Password: ["Untuk akun baru", "Password akun. Jika kosong pada akun yang sudah ada, password lama dipertahankan."],
+      Role: ["Ya", "Role yang sudah ditetapkan pada Google Sheets Users."],
+      Jabatan_Spesifik: ["Ya", "Nama jabatan spesifik akun."],
+      Mill_Code: ["Ya", "Kode wilayah, contoh K05."],
+      Department: ["Ya", "Department sesuai akun."],
+      Status_Aktif: ["Ya", "Gunakan Aktif atau Tidak Aktif."]
+    }
+  },
+  Data_Master: {
+    title: "Template Import Data Master SPPL MILL",
+    sheetName: "Data_Master",
+    keyCol: "EmployeeNo",
+    headers: ["EmployeeNo", "Absen", "Nama_Karyawan", "Mill_Code", "Department", "Position", "Tanggal_Lahir", "TMK", "Status_Karyawan", "Code"],
+    required: ["EmployeeNo", "Nama_Karyawan", "Mill_Code"],
+    descriptions: {
+      EmployeeNo: ["Ya", "NIK/EmployeeNo unik. Formatkan sebagai Text agar angka panjang tidak berubah."],
+      Absen: ["Tidak", "Nomor absen karyawan."],
+      Nama_Karyawan: ["Ya", "Nama lengkap karyawan."],
+      Mill_Code: ["Ya", "Kode wilayah, contoh K05."],
+      Department: ["Department atau Code", "Department karyawan. Jika kosong, aplikasi mencoba menentukan dari Code."],
+      Position: ["Tidak", "Jabatan/posisi karyawan."],
+      Tanggal_Lahir: ["Tidak", "Gunakan format tanggal YYYY-MM-DD."],
+      TMK: ["Tidak", "Tanggal masuk karyawan, format YYYY-MM-DD."],
+      Status_Karyawan: ["Tidak", "Contoh Aktif atau Tidak Aktif."],
+      Code: ["Department atau Code", "Kode jabatan. Digunakan sebagai bantuan pemetaan Department."]
+    }
+  }
+};
+
+function manualImportHeaderKey(value) {
+  return String(value ?? "").trim().replace(/\s+/g, "_").toLowerCase();
+}
+
+function manualImportCellText(value) {
+  if (value === null || value === undefined) return "";
+  return String(value).trim();
+}
+
+window.downloadManualImportTemplate = function (nodeName) {
+  const schema = MANUAL_IMPORT_SCHEMAS[nodeName];
+  if (!schema) {
+    alert("Jenis template import tidak dikenal.");
+    return;
+  }
+  const permission = nodeName === "Users" ? "admin.import.users" : "admin.import.master";
+  if (!requirePermission(permission)) return;
+  if (typeof XLSX === "undefined") {
+    alert("Library Excel belum berhasil dimuat. Periksa koneksi internet lalu muat ulang aplikasi.");
+    return;
+  }
+
+  const wb = XLSX.utils.book_new();
+  const dataSheet = XLSX.utils.aoa_to_sheet([schema.headers]);
+  dataSheet["!cols"] = schema.headers.map((header) => ({ wch: Math.max(16, Math.min(28, header.length + 5)) }));
+  dataSheet["!autofilter"] = { ref: `A1:${XLSX.utils.encode_col(schema.headers.length - 1)}1` };
+  XLSX.utils.book_append_sheet(wb, dataSheet, schema.sheetName);
+
+  const instructions = [
+    [schema.title],
+    ["Petunjuk", "Isi data pada sheet " + schema.sheetName + ". Jangan mengganti nama kolom/header."],
+    ["Kunci pencocokan", schema.keyCol],
+    ["Cara kerja", "Import memperbarui/menambahkan data berdasarkan kolom kunci. Data lain yang tidak ada di file tidak dihapus."],
+    ["Catatan", "Untuk ID/NIK dan kode, gunakan format Text agar angka panjang atau kode tidak berubah."],
+    [],
+    ["Nama Kolom", "Wajib", "Keterangan"]
+  ];
+  schema.headers.forEach((header) => {
+    const desc = schema.descriptions[header] || [schema.required.includes(header) ? "Ya" : "Tidak", ""];
+    instructions.push([header, desc[0], desc[1]]);
+  });
+  if (nodeName === "Users") {
+    instructions.push([]);
+    instructions.push(["Keamanan", "File ini memuat kolom Password. Simpan dan kirimkan hanya melalui jalur yang aman."]);
+  }
+  instructions.push([]);
+  instructions.push(["Catatan sumber data", "Import manual ini memperbarui Firebase. Untuk menjaga Google Sheets sebagai sumber utama, lakukan perubahan yang sama pada sheet terkait lalu jalankan Refresh Semua Data."]);
+
+  const guideSheet = XLSX.utils.aoa_to_sheet(instructions);
+  guideSheet["!cols"] = [{ wch: 26 }, { wch: 24 }, { wch: 88 }];
+  XLSX.utils.book_append_sheet(wb, guideSheet, "Petunjuk");
+
+  XLSX.writeFile(wb, `${nodeName}_Template_Import_SPPL_MILL.xlsx`, { bookType: "xlsx" });
+};
+
+function importExcelToRTDB(file, nodeName) {
+  const schema = MANUAL_IMPORT_SCHEMAS[nodeName];
+  if (!schema) {
+    alert("Jenis import tidak dikenal.");
+    return;
+  }
   const importPermission = nodeName === "Users" ? "admin.import.users" : "admin.import.master";
   if (!requirePermission(importPermission)) return;
   if (!file) return;
+  if (!/\.xlsx$/i.test(file.name || "")) {
+    alert("Import hanya menerima file Excel .xlsx. File CSV dan format lainnya tidak didukung pada menu ini.");
+    return;
+  }
+  if (typeof XLSX === "undefined") {
+    alert("Library Excel belum berhasil dimuat. Periksa koneksi internet lalu muat ulang aplikasi.");
+    return;
+  }
+
   const reader = new FileReader();
+  reader.onerror = () => alert("File Excel tidak dapat dibaca. Coba simpan ulang file sebagai .xlsx.");
   reader.onload = async (evt) => {
-    const wb = XLSX.read(evt.target.result, { type: "binary" });
-    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
-    if (rows.length === 0) return;
-    const bulkObj = {};
-    let count = 0;
-    rows.forEach(r => {
-      const id = String(r[keyCol] || "").trim();
-      if (id) {
-        if (nodeName === "Data_Master") {
-          r.Department = resolveDepartmentFromCode(r.Code, r.Department);
-        }
-        bulkObj[sanitizeKey(id)] = r;
-        count++;
+    try {
+      const wb = XLSX.read(evt.target.result, { type: "array", cellDates: false });
+      if (!wb.SheetNames || !wb.SheetNames.length) throw new Error("Workbook tidak memiliki sheet.");
+      const worksheet = wb.Sheets[wb.SheetNames[0]];
+      if (!worksheet) throw new Error("Sheet data pertama tidak ditemukan.");
+
+      const matrix = XLSX.utils.sheet_to_json(worksheet, { header: 1, raw: false, blankrows: false, defval: "" });
+      const headerRow = matrix[0] || [];
+      const headerIndex = new Map();
+      headerRow.forEach((header, index) => {
+        const key = manualImportHeaderKey(header);
+        if (key && !headerIndex.has(key)) headerIndex.set(key, index);
+      });
+      const missingHeaders = schema.headers.filter((header) => !headerIndex.has(manualImportHeaderKey(header)));
+      if (missingHeaders.length) {
+        throw new Error(`Header template tidak sesuai. Kolom yang belum ada: ${missingHeaders.join(", ")}. Gunakan tombol Download Template ${nodeName}.`);
       }
-    });
-    await update(ref(db, nodeName), bulkObj);
-    alert(`Berhasil mengimpor ${count} baris ke ${nodeName}!`);
-    await loadMasterEmployees();
-    if (hasPermission("admin.sessions.view")) {
-      await loadAdminUsersAndSessions();
+
+      const dataRows = matrix.slice(1);
+      const prepared = [];
+      const seenIds = new Set();
+      let blankRows = 0;
+      for (let i = 0; i < dataRows.length; i++) {
+        const row = dataRows[i] || [];
+        const values = {};
+        schema.headers.forEach((header) => {
+          values[header] = manualImportCellText(row[headerIndex.get(manualImportHeaderKey(header))]);
+        });
+        const hasAnyValue = schema.headers.some((header) => values[header] !== "");
+        if (!hasAnyValue) {
+          blankRows++;
+          continue;
+        }
+
+        const id = values[schema.keyCol];
+        if (!id) throw new Error(`Baris Excel ${i + 2}: kolom ${schema.keyCol} wajib diisi.`);
+        const duplicateKey = id.toUpperCase();
+        if (seenIds.has(duplicateKey)) throw new Error(`NIK/User_ID ${id} muncul lebih dari sekali pada file (baris Excel ${i + 2}). Perbaiki duplikat sebelum import.`);
+        seenIds.add(duplicateKey);
+
+        const missingValues = schema.required.filter((header) => !values[header]);
+        if (missingValues.length) throw new Error(`Baris Excel ${i + 2}: kolom wajib belum diisi: ${missingValues.join(", ")}.`);
+        if (nodeName === "Data_Master" && !values.Department && !values.Code) {
+          throw new Error(`Baris Excel ${i + 2}: isi Department atau Code agar Department karyawan dapat dikenali.`);
+        }
+        prepared.push({ id, values, excelRow: i + 2 });
+      }
+
+      if (!prepared.length) throw new Error("Tidak ada baris data yang dapat diimport. Isi data pada sheet pertama setelah baris header.");
+
+      let existingNode = {};
+      if (nodeName === "Users") {
+        const existingSnap = await get(ref(db, "Users"));
+        existingNode = existingSnap.exists() ? (existingSnap.val() || {}) : {};
+        const newWithoutPassword = prepared.find((item) => !item.values.Password && !existingNode[sanitizeKey(item.id)]);
+        if (newWithoutPassword) {
+          throw new Error(`Password wajib diisi untuk akun baru ${newWithoutPassword.id} (baris Excel ${newWithoutPassword.excelRow}). Untuk akun yang sudah ada, Password boleh dikosongkan agar password lama tetap dipertahankan.`);
+        }
+      }
+
+      // Gunakan path per-field agar metadata login/perangkat dan properti lain
+      // di record Firebase yang sama tidak terhapus ketika import dijalankan.
+      const updates = {};
+      prepared.forEach(({ id, values }) => {
+        const safeKey = sanitizeKey(id);
+        if (nodeName === "Users") {
+          schema.headers.forEach((header) => {
+            const value = values[header];
+            if (header === "Password" && !value) return;
+            const finalValue = header === "Mill_Code" ? value.toUpperCase() : value;
+            updates[`${safeKey}/${header}`] = finalValue;
+          });
+        } else {
+          const code = values.Code.toUpperCase();
+          const department = resolveDepartmentFromCode(code, values.Department);
+          const tmk = values.TMK;
+          const normalized = {
+            EmployeeNo: id,
+            Absen: values.Absen,
+            Nama_Karyawan: values.Nama_Karyawan,
+            Mill_Code: values.Mill_Code.toUpperCase(),
+            Department: department,
+            Position: values.Position.toUpperCase(),
+            Tanggal_Lahir: values.Tanggal_Lahir,
+            TMK: tmk,
+            Tanggal_Masuk: tmk,
+            Status_Karyawan: values.Status_Karyawan || "Aktif",
+            Code: code
+          };
+          Object.entries(normalized).forEach(([field, value]) => {
+            updates[`${safeKey}/${field}`] = value;
+          });
+        }
+      });
+
+      await update(ref(db, nodeName), updates);
+      if (nodeName === "Data_Master") await loadMasterEmployees();
+      if (nodeName === "Users" && hasPermission("admin.sessions.view")) await loadAdminUsersAndSessions();
+
+      alert(`Import Excel ${nodeName} berhasil.\n• ${prepared.length} baris ditambahkan/diperbarui\n• ${blankRows} baris kosong dilewati\n\nData lain yang tidak ada di file tidak dihapus.`);
+    } catch (err) {
+      console.error(`Import Excel ${nodeName} gagal:`, err);
+      alert(`Import Excel ${nodeName} gagal:\n${err.message || err}`);
     }
   };
-  reader.readAsBinaryString(file);
+  reader.readAsArrayBuffer(file);
 }
+
+function bindManualExcelImportInputs() {
+  const bindings = [
+    { id: "import-users-file", nodeName: "Users" },
+    { id: "import-karyawan-file", nodeName: "Data_Master" }
+  ];
+  bindings.forEach(({ id, nodeName }) => {
+    const input = document.getElementById(id);
+    if (!input || input.dataset.excelImportBound === "true") return;
+    input.dataset.excelImportBound = "true";
+    input.addEventListener("change", (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (file) importExcelToRTDB(file, nodeName);
+      event.target.value = "";
+    });
+  });
+}
+
+// app.js adalah module yang dimuat di akhir body, sehingga elemen input sudah tersedia.
+bindManualExcelImportInputs();
 
 
 // =========================================================================
