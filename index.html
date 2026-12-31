@@ -17,7 +17,7 @@
   <meta property="og:description" content="Sistem Perencanaan, Realisasi, Approval, dan Manajemen User Lembur (20 Mill).">
   <meta property="og:image" content="./sppl-banner.gif">
   <title>SPPL Mill - Sistem Perencanaan & Realisasi Lembur</title>
-  <link rel="stylesheet" href="style.css?v=sppl-build-dashboard-2" />
+  <link rel="stylesheet" href="style.css?v=sppl-build-dashboard-4" />
   <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -439,7 +439,7 @@
 </article>
 <article class="kpi-card glass-card">
 <div class="kpi-card__top">
-<span class="kpi-card__label">Olah TBS Proses 1</span>
+<span class="kpi-card__label">Olah TBS (P1 / P2 / KCP)</span>
 <span aria-hidden="true" class="kpi-icon kpi-icon--emerald">
 <svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" viewbox="0 0 24 24">
 <path d="M3 21h18"></path>
@@ -633,7 +633,7 @@
 <span class="budget-step-num">1</span>
 <div>
 <h4>Download Template</h4>
-<p id="budget-template-hint">Format otomatis sesuai daftar karyawan aktif.</p>
+<p id="budget-template-hint">Template terisi NIK, nama, Company, Stasiun, dan Aktual Jam Q1–Q4.</p>
 </div>
 </div>
 <button class="btn btn--soft btn--sm" id="btn-download-budget-template" type="button">
@@ -644,33 +644,27 @@
 <span>Download Template (.xlsx)</span>
 </button>
 <div class="budget-format-note">
-                Kolom wajib: <strong>NIK</strong> &amp; <strong>BUDGET TOTAL</strong> (jam). Kolom <code>BUDGET LAMA</code> otomatis diabaikan. Mendukung <code>.xlsx</code>, <code>.xls</code>, <code>.xlsm</code>, <code>.csv</code>.
+                Kolom: <strong>NIK, NAMA, COMPANY, STASIUN, AKTUAL JAM, BUDGET TOTAL</strong>. Isi <strong>BUDGET TOTAL</strong> untuk karyawan yang ingin ditambah atau diperbarui. Baris dengan Budget Total kosong akan dilewati tanpa mengubah data tersimpan. Mendukung <code>.xlsx</code>, <code>.xls</code>, <code>.xlsm</code>, <code>.csv</code>.
               </div>
 </div>
 <div class="budget-box">
 <div class="budget-box__head">
 <span class="budget-step-num">2</span>
 <div>
-<h4>Mode Penyimpanan</h4>
-<p>Pilih cara menerapkan data budget dari file.</p>
+<h4>Import Budget</h4>
+<p>Tambah atau perbarui Budget berdasarkan NIK di dalam file.</p>
 </div>
 </div>
-<div aria-label="Mode impor budget" class="mode-radios" role="radiogroup">
-<label class="mode-radio">
-<input checked="" name="budget-import-mode" type="radio" value="merge"/>
-<span>
-<strong>Gabung / Upsert</strong>
-<small>Tambah baru &amp; perbarui NIK di file. NIK lain tetap aman.</small>
-</span>
-</label>
-<label class="mode-radio">
-<input name="budget-import-mode" type="radio" value="replace"/>
-<span>
-<strong>Ganti Semua (Replace)</strong>
-<small>Hapus budget lama lalu ganti total dengan isi file baru.</small>
-</span>
-</label>
-</div>
+<button class="btn btn--primary btn--sm" id="btn-import-budget" type="button">
+<svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<path d="M12 16V4m0 0l-4 4m4-4l4 4"></path>
+<path d="M20 16v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2"></path>
+</svg>
+<span>Import Budget (.xlsx)</span>
+</button>
+<div class="budget-format-note">
+                Jika NIK yang sama diimpor kembali, nilai Budget Total akan diperbarui. Budget karyawan lain tetap tersimpan dan tidak dihapus.
+              </div>
 </div>
 </div>
 <input accept=".xlsx,.xls,.xlsm,.csv" hidden="" id="budget-file-input" type="file"/>
@@ -683,7 +677,7 @@
 </div>
 <div class="budget-dropzone__text">
 <strong id="budget-dropzone-title">Klik atau tarik file Excel/CSV Budget ke sini</strong>
-<span id="budget-dropzone-sub">Auto-deteksi header baris 1–15 • Tidak langsung menyimpan sebelum Anda klik Konfirmasi</span>
+<span id="budget-dropzone-sub">Pilih file Excel/CSV, periksa preview, lalu klik Import Budget</span>
 </div>
 </div>
 <div class="budget-sheet-picker hidden" id="budget-sheet-picker">
@@ -693,7 +687,6 @@
 </div>
 <div class="budget-preview-wrap hidden" id="budget-preview-wrap">
 <div class="budget-preview-summary" id="budget-preview-summary"></div>
-<div class="budget-warn-banner hidden" id="budget-replace-warning"></div>
 <div class="budget-preview-toolbar">
 <div aria-label="Filter preview" class="budget-preview-filters" id="budget-preview-filters" role="group">
 <button class="mini-pill is-active" data-preview-filter="ALL" type="button">Semua</button>
@@ -709,14 +702,13 @@
 <table class="budget-table">
 <thead>
 <tr>
-<th class="is-num">#</th>
 <th>NIK</th>
 <th>Nama</th>
-<th class="is-num">Lama (Jam)</th>
-<th class="is-num">Baru (Jam)</th>
-<th class="is-num">Delta</th>
-<th class="is-num">Aktual</th>
-<th>Status Validasi</th>
+<th>Company</th>
+<th>Stasiun</th>
+<th class="is-num">Aktual Jam</th>
+<th class="is-num">Budget Total</th>
+<th>Status</th>
 </tr>
 </thead>
 <tbody id="budget-preview-tbody"></tbody>
@@ -726,7 +718,7 @@
 <div class="budget-commit-bar">
 <button class="btn btn--ghost" id="btn-reset-budget-preview" type="button">Batal / Pilih File Lain</button>
 <button class="btn btn--primary" disabled="" id="btn-commit-budget" type="button">
-                Simpan Budget Valid (0 NIK)
+                Import Budget (0 NIK)
               </button>
 </div>
 </div>
@@ -1888,7 +1880,7 @@
     });
 
   </script>
-  <script src="./budget-dashboard.js?v=sppl-build-dashboard-2"></script>
+  <script src="./budget-dashboard.js?v=sppl-build-dashboard-4"></script>
   <script type="module" src="app.js?v=sppl-build-dashboard-2"></script>
   <script type="module" src="./security-watermark.js"></script>
   <script>
