@@ -17,7 +17,7 @@
   let activationToken = 0;
   let eventsBound = false;
   const DB_VERSION = 2;
-  const PARSER_VERSION = 4;
+  const PARSER_VERSION = 5;
   const STORE_NAME = 'datasets';
   const BUDGET_STORE_NAME = 'budgets';
   const BUDGET_LOG_STORE_NAME = 'budget_logs';
@@ -148,7 +148,6 @@
     budgetMap: {},       // { [NORMALIZED_NIK]: { nik, budget, nama, note, updatedAt, sourceFile } }
     budgetLogs: [],      // array riwayat update budget
     budgetTab: 'upload', // 'upload' | 'manage' | 'history'
-    budgetImportMode: 'merge', // 'merge' | 'replace'
     budgetWorkbook: null,
     budgetFileName: '',
     budgetSelectedSheet: '',
@@ -235,6 +234,7 @@
     budgetPanelHistory: $('budget-panel-history'),
     budgetTemplateHint: $('budget-template-hint'),
     btnDownloadBudgetTemplate: $('btn-download-budget-template'),
+    btnImportBudget: $('btn-import-budget'),
     budgetFileInput: $('budget-file-input'),
     budgetDropzone: $('budget-dropzone'),
     budgetDropzoneTitle: $('budget-dropzone-title'),
@@ -244,7 +244,6 @@
     budgetSheetMeta: $('budget-sheet-meta'),
     budgetPreviewWrap: $('budget-preview-wrap'),
     budgetPreviewSummary: $('budget-preview-summary'),
-    budgetReplaceWarning: $('budget-replace-warning'),
     budgetPreviewFilters: $('budget-preview-filters'),
     btnDownloadBudgetErrors: $('btn-download-budget-errors'),
     budgetPreviewTbody: $('budget-preview-tbody'),
@@ -303,13 +302,47 @@
   }
 
   function normalizeSpplDepartment(value) {
-    const text = normalizeText(value).toUpperCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const text = normalizeText(value).toUpperCase()
+      .replace(/^STASIUN\s*:\s*/, '')
+      .replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
     if (!text) return '';
     if (/PROSES\s*1|PROSES\s*I\b/.test(text)) return 'PROSES 1';
     if (/PROSES\s*2|PROSES\s*II\b/.test(text)) return 'PROSES 2';
     for (const dept of SPPL_DEPARTMENTS) if (text === dept || text.includes(dept)) return dept;
-    if (text === 'PROSES' || text.includes('STASIUN PROSES')) return '';
-    return '';
+    // PROSES tanpa nomor tidak dapat dipastikan sebagai PROSES 1 atau PROSES 2.
+    if (text === 'PROSES' || text === 'STASIUN PROSES') return '';
+    // Department/stasiun lain (mis. KTU dan ESTATE) tetap dinormalisasi dengan
+    // menghilangkan prefix STASIUN agar tidak muncul sebagai dua nama berbeda.
+    if (['', '-', 'N/A', 'NA', 'TIDAK TERIDENTIFIKASI', 'UNASSIGNED'].includes(text)) return '';
+    return text;
+  }
+
+  // Label filter menyatukan PROSES 1 + PROSES 2 menjadi PROSES.
+  // Label detail tetap mempertahankan PROSES 1/2 untuk Top Department dan tabel.
+  function getDashboardDepartmentLabels(value) {
+    const raw = normalizeText(value).toUpperCase();
+    const withoutPrefix = raw.replace(/^STASIUN\s*:\s*/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const department = normalizeSpplDepartment(withoutPrefix);
+    if (department) {
+      return {
+        group: department,
+        filterGroup: ['PROSES 1', 'PROSES 2'].includes(department) ? 'PROSES' : department,
+        topDepartment: department,
+      };
+    }
+    if (withoutPrefix === 'PROSES' || withoutPrefix === 'STASIUN PROSES') {
+      return {
+        group: 'PROSES (BELUM DIPETAKAN)',
+        filterGroup: 'PROSES',
+        topDepartment: 'PROSES (BELUM DIPETAKAN)',
+      };
+    }
+    const fallback = withoutPrefix || 'TIDAK TERIDENTIFIKASI';
+    return {
+      group: fallback,
+      filterGroup: fallback,
+      topDepartment: fallback,
+    };
   }
 
   function getSpplEmployeeMap(context) {
@@ -346,30 +379,43 @@
     if (!context?.sourceFlags?.canUseApproved && !context?.sourceFlags?.canUseRealisasi) return [];
     const allowedMills = new Set((context?.allowedMills || []).map(v => String(v).toUpperCase()));
     const allowedDepartments = new Set((context?.allowedDepartments || []).map(v => normalizeSpplDepartment(v)).filter(Boolean));
+    const departmentPriority = { 'PROSES 1': 3, 'PROSES 2': 2, 'KCP': 1 };
     const approved = new Map();
     const realisasi = new Map();
-    const makeKey = row => `${String(row.Tanggal_Lembur || '').slice(0, 10)}|${String(row.Mill_Code || '').toUpperCase()}|${normalizeSpplDepartment(row.Department)}`;
+    const makeKey = row => `${String(row.Tanggal_Lembur || '').slice(0, 10)}|${String(row.Mill_Code || '').toUpperCase()}`;
+
     const add = (target, row) => {
       const date = String(row.Tanggal_Lembur || '').slice(0, 10);
       const mill = String(row.Mill_Code || '').toUpperCase();
       const dept = normalizeSpplDepartment(row.Department);
       const kg = parseTbsNumber(row.Olah_TBS_Kg);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !mill || !dept || !['PROSES 1', 'PROSES 2'].includes(dept) || kg === null) return;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !mill || !['PROSES 1', 'PROSES 2', 'KCP'].includes(dept) || kg === null) return;
       if (allowedMills.size && !allowedMills.has(mill)) return;
       if (allowedDepartments.size && !allowedDepartments.has(dept)) return;
+
       const key = makeKey(row);
-      // Nilai TBS berada di level dokumen dan berulang pada tiap karyawan Approved.
-      // Simpan satu nilai terakhir per tanggal/Mill/Department, tidak menjumlahkan duplikat baris.
-      target.set(key, { date, mill, dept, kg });
+      const priority = departmentPriority[dept] || 0;
+      const existing = target.get(key);
+      // Olah TBS adalah volume pabrik yang sama di P1/P2/KCP.
+      // Simpan satu nilai per tanggal + Mill; pilih P1, fallback P2, lalu KCP.
+      const shouldReplace = !existing
+        || (kg > 0 && existing.kg <= 0)
+        || ((kg > 0) === (existing.kg > 0) && priority > existing.priority);
+      if (shouldReplace) {
+        target.set(key, { date, mill, dept, kg, priority });
+      }
     };
+
     (context?.approvedRows || []).forEach(row => add(approved, row));
     (context?.realisasiRows || []).forEach(row => {
       const status = String(row.Status_Realisasi || '').toLowerCase();
       if (status.startsWith('rejected')) return;
       add(realisasi, row);
     });
-    const combined = new Map(approved);
-    realisasi.forEach((value, key) => { if (!combined.has(key)) combined.set(key, value); });
+
+    // Data Approved menjadi sumber utama; Realisasi hanya mengisi tanggal/Mill yang belum ada.
+    const combined = new Map(realisasi);
+    approved.forEach((value, key) => combined.set(key, value));
     return Array.from(combined.values());
   }
 
@@ -441,26 +487,41 @@
 
   function calculateCostPerTbs() {
     const selectedDept = normalizeText(state.selectedGroup).toUpperCase();
-    const departments = selectedDept === 'ALL' ? ['PROSES 1', 'PROSES 2']
-      : (['PROSES 1', 'PROSES 2'].includes(selectedDept) ? [selectedDept] : []);
-    if (!departments.length || !isExactCostPeriodDateRange()) return { valid: false, value: null, top: null, reason: departments.length ? 'Biaya tersedia per minggu. Pilih satu periode penuh.' : 'Pilih PROSES 1 / PROSES 2 atau Semua Department.' };
-    const selectedCompanies = state.selectedCompany === 'ALL' ? state.dataset.companyOrder : [state.selectedCompany];
-    const unmappedProcessCount = selectedCompanies.reduce((sum, company) => sum + Number(state.dataset.diagnostics?.unmappedProcessRowsByCompany?.[company] || 0), 0);
-    if (unmappedProcessCount > 0) {
-      return { valid: false, value: null, top: null, reason: `${formatNumber(unmappedProcessCount)} baris karyawan di Stasiun PROSES belum cocok dengan Department SPPL; rasio ditahan agar tidak kurang hitung.` };
+    let costGroups = [];
+    if (selectedDept === 'ALL') costGroups = ['PROSES', 'KCP'];
+    else if (selectedDept === 'PROSES') costGroups = ['PROSES'];
+    else if (selectedDept === 'KCP') costGroups = ['KCP'];
+
+    if (!costGroups.length || !isExactCostPeriodDateRange()) {
+      return {
+        valid: false,
+        value: null,
+        top: null,
+        reason: costGroups.length ? 'Biaya tersedia per minggu. Pilih satu periode penuh.' : 'Pilih PROSES, KCP, atau Semua Department.',
+      };
     }
-    const costRows = getCompanyRows(state.selectedCompany).filter(row => departments.includes(normalizeText(row._group).toUpperCase()));
+
+    // Biaya P1, P2, dan KCP dijumlahkan; baris STASIUN: PROSES yang belum
+    // terpetakan tetap masuk ke kelompok PROSES agar biaya tidak hilang.
+    const costRows = getCompanyRows(state.selectedCompany).filter(row =>
+      costGroups.includes(String(row._filterGroup || row._group || '').toUpperCase())
+    );
     const totalCost = costRows.reduce((sum, row) => sum + getRowRpValue(row), 0);
-    const tbsRows = getTbsRowsForFilter(departments);
+
+    // Volume TBS hanya satu kali per tanggal/Mill meskipun tercatat pada P1, P2, dan KCP.
+    const tbsRows = getTbsRowsForFilter(['PROSES 1', 'PROSES 2', 'KCP']);
     const totalTbs = tbsRows.reduce((sum, row) => sum + row.kg, 0);
-    if (totalTbs <= 0) return { valid: false, value: null, top: null, reason: 'Data Olah TBS SPPL belum tersedia untuk periode dan department ini.' };
+    if (totalTbs <= 0) {
+      return { valid: false, value: null, top: null, reason: 'Data Olah TBS SPPL belum tersedia untuk periode dan Mill ini.' };
+    }
+
     const value = totalCost / totalTbs;
     const byCompany = new Map();
     costRows.forEach(row => {
-      const code = row._millCode || getCompanyMillCode(row._company);
-      const cur = byCompany.get(row._company) || { cost: 0, tbs: 0 };
+      const company = row._company;
+      const cur = byCompany.get(company) || { cost: 0, tbs: 0 };
       cur.cost += getRowRpValue(row);
-      byCompany.set(row._company, cur);
+      byCompany.set(company, cur);
     });
     tbsRows.forEach(row => {
       const company = Object.keys(COMPANY_TO_MILL_CODE).find(name => COMPANY_TO_MILL_CODE[name] === row.mill);
@@ -491,38 +552,48 @@
     let unmappedProcessRows = 0;
     const unmappedProcessRowsByCompany = {};
     let hiddenByScope = 0;
+
     dataset.companyOrder = dataset.companyOrder.filter(company => {
       const mill = getCompanyMillCode(company);
       return Boolean(mill) && allowedMills.has(mill);
     });
+
     Object.keys(dataset.companies || {}).forEach(company => {
       if (!dataset.companyOrder.includes(company)) { delete dataset.companies[company]; return; }
       const mill = getCompanyMillCode(company);
       const rows = dataset.companies[company].rows || [];
       dataset.companies[company].rows = rows.filter(row => {
         const mapped = employeeMap.get(`${mill}|${normalizeEmployeeNo(row._empNo)}`);
-        let dept = '';
-        if (mapped && mapped.Mill_Code === mill) dept = mapped.Department;
-        if (dept) {
-          row._group = dept;
+        let sourceDepartment = '';
+        if (mapped && mapped.Mill_Code === mill) {
+          sourceDepartment = mapped.Department;
           row._departmentMapped = true;
         } else {
-          row._group = row._stationMarker || row._baseGroup || row._group || 'STASIUN: TIDAK TERIDENTIFIKASI';
+          sourceDepartment = row._stationMarker || row._baseGroup || row._group || 'TIDAK TERIDENTIFIKASI';
           row._departmentMapped = false;
-          if (/STASIUN:\s*PROSES/i.test(row._group)) {
-            unmappedProcessRows++;
-            unmappedProcessRowsByCompany[company] = (unmappedProcessRowsByCompany[company] || 0) + 1;
-          }
         }
+
+        const labels = getDashboardDepartmentLabels(sourceDepartment);
+        row._group = labels.group;
+        row._filterGroup = labels.filterGroup;
+        row._topDepartment = labels.topDepartment;
         row._millCode = mill;
+
+        if (!row._departmentMapped && labels.filterGroup === 'PROSES') {
+          unmappedProcessRows++;
+          unmappedProcessRowsByCompany[company] = (unmappedProcessRowsByCompany[company] || 0) + 1;
+        }
+
         if (allowedDepts.size) {
-          const normalized = normalizeSpplDepartment(row._group);
-          if (!normalized) {
-            if (context?.allDepartmentsAllowed) return true; // data tidak terpetakan tetap tampil bagi akun cakupan penuh, tetapi tidak dipakai dalam rasio per proses.
+          const exactDepartment = normalizeSpplDepartment(sourceDepartment);
+          if (!exactDepartment || !SPPL_DEPARTMENTS.includes(exactDepartment)) {
+            // Stasiun di luar daftar 8 Department SPPL (mis. KTU/ESTATE) hanya
+            // ditampilkan untuk akun yang memang memiliki cakupan seluruh Department.
+            if (context?.allDepartmentsAllowed && labels.group !== 'TIDAK TERIDENTIFIKASI') return true;
             hiddenByScope++;
             return false;
           }
-          if (!allowedDepts.has(normalized)) {
+          if (!allowedDepts.has(exactDepartment)) {
             hiddenByScope++;
             return false;
           }
@@ -530,6 +601,7 @@
         return true;
       });
     });
+
     dataset.companyOrder = dataset.companyOrder.filter(company => (dataset.companies[company]?.rows || []).length > 0);
     dataset.diagnostics = dataset.diagnostics || {};
     dataset.diagnostics.unmappedProcessRows = unmappedProcessRows;
@@ -888,8 +960,10 @@
       const budgetCol = findBudgetColumnIndex(headersLower, BUDGET_ALIASES.budget, BUDGET_ALIASES.budgetExclude);
       if (nikCol !== -1 && budgetCol !== -1 && nikCol !== budgetCol) {
         const namaCol = findBudgetColumnIndex(headersLower, BUDGET_ALIASES.nama);
+        const companyCol = findBudgetColumnIndex(headersLower, ['company', 'company name', 'mill', 'pt']);
+        const stationCol = findBudgetColumnIndex(headersLower, ['stasiun', 'department', 'departemen', 'dept']);
         const noteCol = findBudgetColumnIndex(headersLower, BUDGET_ALIASES.note);
-        return { headerRowIndex: r, nikCol, budgetCol, namaCol, noteCol, headers: row.map((c) => normalizeText(c)) };
+        return { headerRowIndex: r, nikCol, budgetCol, namaCol, companyCol, stationCol, noteCol, headers: row.map((c) => normalizeText(c)) };
       }
     }
     return null;
@@ -923,6 +997,8 @@
       const rawNik = row[header.nikCol];
       const rawBudget = row[header.budgetCol];
       const rawNama = header.namaCol !== -1 ? normalizeText(row[header.namaCol]) : '';
+      const rawCompany = header.companyCol !== -1 ? normalizeText(row[header.companyCol]) : '';
+      const rawStation = header.stationCol !== -1 ? normalizeText(row[header.stationCol]) : '';
       const rawNote = header.noteCol !== -1 ? normalizeText(row[header.noteCol]) : '';
 
       const nikText = normalizeText(rawNik);
@@ -938,6 +1014,8 @@
           nik: '',
           nikKey: '',
           nama: rawNama,
+          company: rawCompany,
+          station: rawStation,
           note: rawNote,
           oldBudget: null,
           newBudget: null,
@@ -959,6 +1037,8 @@
           nik: nikText,
           nikKey: '',
           nama: rawNama,
+          company: rawCompany,
+          station: rawStation,
           note: rawNote,
           oldBudget: null,
           newBudget: null,
@@ -982,6 +1062,8 @@
             nik: nikText,
             nikKey: normalizeNik(nikText),
             nama: rawNama || (empIndex.get(normalizeNik(nikText))?.nama || ''),
+            company: rawCompany || (empIndex.get(normalizeNik(nikText))?.company || ''),
+            station: rawStation || (empIndex.get(normalizeNik(nikText))?.group || ''),
             note: rawNote,
             oldBudget: state.budgetMap[normalizeNik(nikText)]?.budget ?? null,
             newBudget: null,
@@ -1000,6 +1082,8 @@
             nik: nikText,
             nikKey: normalizeNik(nikText),
             nama: rawNama || (empIndex.get(normalizeNik(nikText))?.nama || ''),
+            company: rawCompany || (empIndex.get(normalizeNik(nikText))?.company || ''),
+            station: rawStation || (empIndex.get(normalizeNik(nikText))?.group || ''),
             note: rawNote,
             oldBudget: state.budgetMap[normalizeNik(nikText)]?.budget ?? null,
             newBudget: null,
@@ -1040,6 +1124,8 @@
         nik: emp?.nik || nikText,
         nikKey,
         nama: rawNama || emp?.nama || prev?.nama || '',
+        company: emp?.company || rawCompany,
+        station: emp?.group || rawStation,
         note: rawNote,
         oldBudget,
         newBudget,
@@ -1093,6 +1179,8 @@
         nik: header.headers[header.nikCol],
         budget: header.headers[header.budgetCol],
         nama: header.namaCol !== -1 ? header.headers[header.namaCol] : null,
+        company: header.companyCol !== -1 ? header.headers[header.companyCol] : null,
+        station: header.stationCol !== -1 ? header.headers[header.stationCol] : null,
         note: header.noteCol !== -1 ? header.headers[header.noteCol] : null,
       },
       rows: rawItems,
@@ -1117,7 +1205,7 @@
       return;
     }
 
-    const headers = ['NIK', 'NAMA', 'COMPANY', 'STASIUN', 'AKTUAL JAM', 'BUDGET LAMA', 'BUDGET TOTAL', 'KETERANGAN'];
+    const headers = ['NIK', 'NAMA', 'COMPANY', 'STASIUN', 'AKTUAL JAM', 'BUDGET TOTAL'];
     const aoa = [headers];
     let fileName = 'Template_Budget_Lembur.xlsx';
 
@@ -1127,15 +1215,13 @@
         a.company.localeCompare(b.company, 'id') || a.nik.localeCompare(b.nik, 'id', { numeric: true })
       );
       sorted.forEach((emp) => {
-        const nikKey = normalizeNik(emp.nik);
-        const oldEntry = state.budgetMap[nikKey];
-        const oldBudget = oldEntry ? oldEntry.budget : '';
-        aoa.push([emp.nik, emp.nama, emp.company, emp.group, emp.jam, oldBudget, oldBudget, oldEntry?.note || '']);
+        // Kolom BUDGET TOTAL sengaja kosong agar tidak menampilkan nominal lama.
+        // Baris kosong akan dilewati saat import; hanya NIK dengan Budget Total terisi yang di-upsert.
+        // AKTUAL JAM berasal dari Summary Sum Q1–Q4 pada Excel lembur.
+        aoa.push([emp.nik, emp.nama, emp.company, emp.group, emp.jam, '']);
       });
       fileName = `Template_Budget_Lembur_${sorted.length}_Karyawan.xlsx`;
     } else {
-      aoa.push(['CONTOH-001', 'Nama Karyawan Contoh 1', 'CAS', 'Proses', 0, '', 40, 'Hapus baris contoh sebelum upload']);
-      aoa.push(['CONTOH-002', 'Nama Karyawan Contoh 2', 'PBL', 'Boiler', 0, '', 55.5, 'Gunakan titik untuk desimal atau angka Excel']);
       fileName = 'Template_Budget_Lembur_Kosong.xlsx';
     }
 
@@ -1149,13 +1235,13 @@
       }
     }
     ws['!cols'] = [
-      { wch: 20 }, { wch: 28 }, { wch: 11 }, { wch: 16 },
-      { wch: 12 }, { wch: 13 }, { wch: 14 }, { wch: 30 },
+      { wch: 22 }, { wch: 28 }, { wch: 12 }, { wch: 22 },
+      { wch: 14 }, { wch: 16 },
     ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Template_Budget');
     XLSX.writeFile(wb, fileName);
-    showToast(`Template ${fileName} berhasil diunduh.`);
+    showToast(state.dataset ? `Template ${fileName} berhasil diunduh. Isi BUDGET TOTAL untuk karyawan yang ingin diperbarui.` : 'Template kosong diunduh. Muat Excel lembur utama untuk menyertakan daftar karyawan.');
   }
 
   function downloadBudgetErrorRows() {
@@ -1284,6 +1370,24 @@
     return weekly;
   }
 
+  // Mencari kolom Sum di dalam grup Q1–Q4. Kolom ini adalah total jam resmi per minggu.
+  function detectWeeklySumColumns(groupHeaders, subHeaders) {
+    const sums = [];
+    let activeWeek = '';
+    (subHeaders || []).forEach((value, idx) => {
+      const groupHeader = normalizeText((groupHeaders || [])[idx]);
+      if (groupHeader && WEEKLY_COL_REGEX.test(groupHeader)) {
+        activeWeek = groupHeader.replace(/\s+/g, ' ').trim();
+      } else if (/^(summary|total lembur rp|rp total)$/i.test(groupHeader)) {
+        activeWeek = '';
+      }
+      if (activeWeek && normalizeText(value).toLowerCase() === 'sum') {
+        sums.push({ index: idx, label: activeWeek });
+      }
+    });
+    return sums;
+  }
+
   function parseWorkbook(workbook, fileName) {
     const companies = {};
     const companyOrder = [];
@@ -1362,6 +1466,7 @@
       const deptIdx = findColumnIndex(headersLower, ALIASES.department);
       const dateHeaders = rows[headerRowIdx + 1] || [];
       const weeklyCols = detectWeeklyColumns(headersRaw, dateHeaders);
+      const weeklySumCols = detectWeeklySumColumns(headersRaw, dateHeaders);
       const weeklyRpCols = {};
       dateHeaders.forEach((header, idx) => {
         const match = normalizeText(header).match(/^Q\s*([1-4])$/i);
@@ -1438,9 +1543,6 @@
         const weeklyMap = {};
         let weeklySum = 0;
         weeklyCols.forEach((wc) => {
-          const v = toNumber(row[wc.index]);
-          weeklyMap[wc.label] = (weeklyMap[wc.label] || 0) + v;
-          weeklySum += v;
           weeklyLabelSet.add(wc.label);
           if (wc.date) {
             const qMatch = String(wc.label || '').match(/^Q\s*([1-4])/i);
@@ -1455,6 +1557,22 @@
             maxDate = !maxDate || wc.date > maxDate ? wc.date : maxDate;
           }
         });
+
+        if (weeklySumCols.length) {
+          weeklySumCols.forEach((wc) => {
+            const v = toNumber(row[wc.index]);
+            weeklyMap[wc.label] = v;
+            weeklySum += v;
+            weeklyLabelSet.add(wc.label);
+          });
+        } else {
+          // Kompatibilitas workbook lama yang belum menyediakan kolom Sum per Q.
+          weeklyCols.forEach((wc) => {
+            const v = toNumber(row[wc.index]);
+            weeklyMap[wc.label] = (weeklyMap[wc.label] || 0) + v;
+            weeklySum += v;
+          });
+        }
         const weeklyRpMap = {};
         Object.entries(weeklyRpCols).forEach(([period, idx]) => { weeklyRpMap[period] = toNumber(row[idx]); });
 
@@ -1463,19 +1581,18 @@
           rpVal = weeklySum;
         }
 
-        // Untuk format workbook ini, jam dihitung dari seluruh tanggal harian.
-        // Summary Excel dipakai hanya sebagai fallback jika kolom tanggal tidak ada.
+        // Summary > Sum adalah total jam resmi Q1–Q4 pada workbook ini.
+        // Jika tidak tersedia, gunakan total Sum mingguan, lalu fallback kolom jam lama.
         let jamVal = 0;
-        if (weeklyCols.some((wc) => wc.date)) {
+        const summarySubHeader = summaryIdx !== -1 ? normalizeText(dateHeaders[summaryIdx]).toLowerCase() : '';
+        if (summaryIdx !== -1 && summarySubHeader === 'sum') {
+          jamVal = toNumber(row[summaryIdx]);
+        } else if (weeklySumCols.length) {
           jamVal = weeklySum;
         } else if (jamIdx !== -1) {
           jamVal = toNumber(row[jamIdx]);
-        } else if (summaryIdx !== -1 && summaryIdx !== primaryRpIdx) {
-          const rawSummary = row[summaryIdx];
-          if (typeof rawSummary === 'number' || /^\d+([.,]\d+)?$/.test(String(rawSummary).trim())) {
-            const candidateJam = toNumber(rawSummary);
-            if (candidateJam > 0 && candidateJam < 2000) jamVal = candidateJam;
-          }
+        } else {
+          jamVal = weeklySum;
         }
         if (jamVal > 0) anyJam = true;
 
@@ -1657,7 +1774,7 @@
     const baseRows = getCompanyRows(state.selectedCompany);
     const groupFiltered = state.selectedGroup === 'ALL'
       ? baseRows
-      : baseRows.filter((r) => r._group === state.selectedGroup);
+      : baseRows.filter((r) => (r._filterGroup || r._group) === state.selectedGroup);
 
     const q = state.searchQuery.trim().toLowerCase();
     const searched = q
@@ -1665,7 +1782,7 @@
           r._empNo.toLowerCase().includes(q) ||
           r._fullName.toLowerCase().includes(q) ||
           r._jabatan.toLowerCase().includes(q) ||
-          r._group.toLowerCase().includes(q) ||
+          r._group.toLowerCase().includes(q) || (r._filterGroup || '').toLowerCase().includes(q) ||
           r._company.toLowerCase().includes(q)
         )
       : groupFiltered;
@@ -1870,7 +1987,7 @@
 
   function renderGroupDropdown() {
     const rows = getCompanyRows(state.selectedCompany);
-    const groups = Array.from(new Set(rows.map((r) => r._group))).sort((a, b) => a.localeCompare(b, 'id'));
+    const groups = Array.from(new Set(rows.map((r) => r._filterGroup || r._group))).sort((a, b) => a.localeCompare(b, 'id'));
     dom.filterGroupLabel.textContent = state.dataset.groupLabel;
 
     if (state.selectedGroup !== 'ALL' && !groups.includes(state.selectedGroup)) {
@@ -1910,7 +2027,7 @@
       dom.kpiMetricSub.textContent = 'Data jam lembur tidak tersedia';
     }
 
-    const tbsFrom = getTbsRowsForFilter(['PROSES 1']);
+    const tbsFrom = getTbsRowsForFilter(['PROSES 1', 'PROSES 2', 'KCP']);
     const totalTbs = tbsFrom.reduce((sum, row) => sum + row.kg, 0);
     const tbsByCompany = new Map();
     tbsFrom.forEach(row => {
@@ -1922,7 +2039,7 @@
     dom.kpiTbsValue.textContent = `${formatNumber(totalTbs, 0)} kg`;
     dom.kpiTbsSub.textContent = !state.spplContext?.sourceFlags?.canUseApproved && !state.spplContext?.sourceFlags?.canUseRealisasi
       ? 'Akun tidak memiliki akses data TBS SPPL'
-      : topTbs ? `Tertinggi: ${topTbs[0]} (${formatNumber(topTbs[1], 0)} kg)` : 'Belum ada data Olah TBS Proses 1 pada filter ini';
+      : topTbs ? `Tertinggi: ${topTbs[0]} (${formatNumber(topTbs[1], 0)} kg)` : 'Belum ada data Olah TBS pada filter ini';
 
     const ratio = calculateCostPerTbs();
     dom.kpiCostTbsValue.textContent = ratio.valid ? `${formatRp(ratio.value)} / kg` : '—';
@@ -1933,7 +2050,7 @@
     if (dom.dataNote) {
       const notes = [];
       if (state.dataset.diagnostics?.unmappedProcessRows > 0) {
-        notes.push(`${formatNumber(state.dataset.diagnostics.unmappedProcessRows)} baris STASIUN: PROSES belum dapat dipetakan ke PROSES 1/2 dari data SPPL yang dapat diakses akun ini; baris tersebut tidak dimasukkan ke rasio Rp/kg.`);
+        notes.push(`${formatNumber(state.dataset.diagnostics.unmappedProcessRows)} baris STASIUN: PROSES belum dapat dibedakan antara PROSES 1/2; biaya tetap dihitung dalam kelompok PROSES, sedangkan Top Department menampilkannya terpisah sebagai belum dipetakan.`);
       }
       if (state.dataset.diagnostics?.hiddenByScope > 0) {
         notes.push(`${formatNumber(state.dataset.diagnostics.hiddenByScope)} baris di luar Department akun disembunyikan.`);
@@ -1963,7 +2080,7 @@
     const companyStats = state.dataset.companyOrder
       .map((name, idx) => {
         const raw = state.dataset.companies[name]?.rows || [];
-        const rows = state.selectedGroup === 'ALL' ? raw : raw.filter((r) => r._group === state.selectedGroup);
+        const rows = state.selectedGroup === 'ALL' ? raw : raw.filter((r) => (r._filterGroup || r._group) === state.selectedGroup);
         const rp = rows.reduce((s, r) => s + getRowRpValue(r), 0);
         const jam = rows.reduce((s, r) => s + getRowJamValue(r), 0);
         const emp = new Set(rows.map((r) => (r._empNo !== '-' ? r._empNo : r._fullName))).size;
@@ -2209,10 +2326,11 @@
     /* --- 4. HORIZONTAL BAR CHART: TOP DEPARTEMEN / JABATAN --- */
     const groupMap = new Map();
     groupFilteredRows.forEach((r) => {
-      groupMap.set(r._group, (groupMap.get(r._group) || 0) + getRowRpValue(r));
+      const topDepartment = r._topDepartment || r._group;
+      groupMap.set(topDepartment, (groupMap.get(topDepartment) || 0) + getRowRpValue(r));
     });
     const topGroups = Array.from(groupMap.entries())
-      .filter(([name]) => state.dataset.isDemo || /^STASIUN\s*:/i.test(name) || SPPL_DEPARTMENTS.includes(String(name).toUpperCase()))
+      .filter(([name]) => state.dataset.isDemo || String(name).toUpperCase() !== 'TIDAK TERIDENTIFIKASI')
       .map(([name, rp]) => ({ name, rp }))
       .sort((a, b) => b.rp - a.rp);
 
@@ -2489,9 +2607,9 @@
   function openBudgetModal(initialTab = 'upload') {
     if (state.dataset && state.dataset.companyOrder.length > 0) {
       const empCount = getActiveEmployeeIndex().size;
-      dom.budgetTemplateHint.textContent = `Pre-filled ${formatNumber(empCount)} karyawan aktif + kolom BUDGET LAMA otomatis.`;
+      dom.budgetTemplateHint.textContent = `Template terisi ${formatNumber(empCount)} karyawan aktif. Kolom BUDGET TOTAL kosong untuk diisi.`;
     } else {
-      dom.budgetTemplateHint.textContent = 'Belum ada Excel lembur dimuat — mengunduh template kosong dengan contoh baris.';
+      dom.budgetTemplateHint.textContent = 'Belum ada Excel lembur dimuat — template hanya berisi header. Muat Excel utama untuk daftar karyawan.';
     }
     updateBudgetBadges();
     setBudgetTab(initialTab);
@@ -2513,7 +2631,7 @@
     state.budgetPreviewFilter = 'ALL';
     dom.budgetFileInput.value = '';
     dom.budgetDropzoneTitle.textContent = 'Klik atau tarik file Excel/CSV Budget ke sini';
-    dom.budgetDropzoneSub.textContent = 'Auto-deteksi header baris 1–15 • Tidak langsung menyimpan sebelum Anda klik Konfirmasi';
+    dom.budgetDropzoneSub.textContent = 'Auto-deteksi header baris 1–15 • Periksa preview, lalu klik Import Budget';
     dom.budgetSheetPicker.classList.add('hidden');
     dom.budgetPreviewWrap.classList.add('hidden');
     dom.btnCommitBudget.disabled = true;
@@ -2593,9 +2711,8 @@
     if (!pv.ok) {
       dom.budgetSheetMeta.textContent = 'Header belum cocok';
       dom.budgetPreviewSummary.innerHTML = '';
-      dom.budgetReplaceWarning.classList.add('hidden');
       dom.btnDownloadBudgetErrors.classList.add('hidden');
-      dom.budgetPreviewTbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:22px;color:#dc2626;font-weight:600;">${escapeHtml(pv.error)}</td></tr>`;
+      dom.budgetPreviewTbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:22px;color:#dc2626;font-weight:600;">${escapeHtml(pv.error)}</td></tr>`;
       dom.budgetPreviewFootnote.textContent = 'Pastikan terdapat kolom NIK (atau EmployeeNo) dan BUDGET TOTAL (atau Budget / Kuota).';
       dom.btnCommitBudget.disabled = true;
       dom.btnCommitBudget.textContent = 'Header Tidak Valid';
@@ -2605,7 +2722,6 @@
     dom.budgetSheetMeta.textContent = `Header baris ${pv.headerRow} • NIK: "${pv.detectedHeaders.nik}" • Budget: "${pv.detectedHeaders.budget}"`;
     const c = pv.counts;
     const problemCount = c.errorCount + c.skippedCount + c.duplicateCount;
-    const existingCount = getBudgetCount();
 
     dom.budgetPreviewSummary.innerHTML = `
       <div class="preview-stat preview-stat--ok">
@@ -2634,14 +2750,6 @@
       </div>
     `;
 
-    if (state.budgetImportMode === 'replace' && existingCount > 0) {
-      const removedNiks = Object.keys(state.budgetMap).filter((k) => !pv.validItems.some((it) => it.nikKey === k)).length;
-      dom.budgetReplaceWarning.innerHTML = `<strong>Perhatian Mode Ganti Semua:</strong> Dari ${formatNumber(existingCount)} budget lama, sebanyak <strong>${formatNumber(removedNiks)} NIK</strong> tidak ada di file baru ini dan akan <strong>terhapus</strong> saat disimpan.`;
-      dom.budgetReplaceWarning.classList.remove('hidden');
-    } else {
-      dom.budgetReplaceWarning.classList.add('hidden');
-    }
-
     dom.btnDownloadBudgetErrors.classList.toggle('hidden', problemCount === 0);
 
     dom.budgetPreviewFilters.querySelectorAll('[data-preview-filter]').forEach((btn) => {
@@ -2658,7 +2766,7 @@
     const MAX_PREVIEW = 250;
     const shown = filtered.slice(0, MAX_PREVIEW);
     if (!shown.length) {
-      dom.budgetPreviewTbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:18px;color:var(--text-secondary);">Tidak ada baris untuk filter preview ini.</td></tr>`;
+      dom.budgetPreviewTbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:18px;color:var(--text-secondary);">Tidak ada baris untuk filter preview ini.</td></tr>`;
     } else {
       dom.budgetPreviewTbody.innerHTML = shown.map((r) => {
         const trCls = r.kind === 'error' ? 'is-error-row' : ((r.kind === 'duplicate' || r.kind === 'skip') ? 'is-warn-row' : '');
@@ -2668,20 +2776,17 @@
         else if (r.kind === 'error') badgeCls = 'budget-badge--over';
         else if (r.kind === 'duplicate' || r.kind === 'skip') badgeCls = 'budget-badge--warning';
 
-        const deltaTxt = r.delta === null ? '—' : `${r.delta > 0 ? '+' : ''}${formatNumber(r.delta, 2)}`;
-        const deltaCls = r.delta === null ? '' : (r.delta > 0 ? 'cell-diff-pos' : (r.delta < 0 ? 'cell-diff-neg' : 'cell-diff-zero'));
-        const newValTxt = r.newBudget !== null ? formatNumber(r.newBudget, 2) : (r.rawBudget || '—');
+        const budgetValue = r.newBudget !== null ? formatNumber(r.newBudget, 2) : (r.rawBudget || '—');
         const extraWarn = r.multiRowWarn ? ` <small style="color:#d97706;">(${escapeHtml(r.multiRowWarn)})</small>` : '';
 
         return `
           <tr class="${trCls}">
-            <td class="is-num">${r.excelRow}</td>
             <td><strong>${escapeHtml(r.nik || '—')}</strong></td>
             <td>${escapeHtml(r.nama || '—')}</td>
-            <td class="is-num">${r.oldBudget !== null ? formatNumber(r.oldBudget, 2) : '—'}</td>
-            <td class="is-num">${escapeHtml(newValTxt)}</td>
-            <td class="is-num ${deltaCls}">${deltaTxt}</td>
+            <td>${escapeHtml(r.company || '—')}</td>
+            <td>${escapeHtml(r.station || '—')}</td>
             <td class="is-num">${r.actualJam !== null ? formatNumber(r.actualJam, 1) : '—'}</td>
+            <td class="is-num"><strong>${escapeHtml(budgetValue)}</strong></td>
             <td><span class="budget-badge ${badgeCls}">${escapeHtml(r.message)}</span>${extraWarn}</td>
           </tr>
         `;
@@ -2693,9 +2798,7 @@
       : `Menampilkan ${formatNumber(filtered.length)} baris dari sheet "${pv.sheetName}" (${formatNumber(c.validUnique)} NIK valid siap disimpan).`;
 
     dom.btnCommitBudget.disabled = c.validUnique === 0;
-    dom.btnCommitBudget.textContent = state.budgetImportMode === 'replace'
-      ? `Ganti Semua (${formatNumber(c.validUnique)} NIK)`
-      : `Simpan Budget Valid (${formatNumber(c.validUnique)} NIK)`;
+    dom.btnCommitBudget.textContent = `Import Budget (${formatNumber(c.validUnique)} NIK)`;
   }
 
   async function commitBudgetPreview() {
@@ -2703,7 +2806,7 @@
     if (!pv || !pv.ok || pv.counts.validUnique === 0) return;
 
     const now = new Date().toISOString();
-    const nextMap = state.budgetImportMode === 'replace' ? {} : { ...state.budgetMap };
+    const nextMap = { ...state.budgetMap };
     const sampleChanges = [];
 
     pv.validItems.forEach((item) => {
@@ -2717,15 +2820,11 @@
         sourceFile: state.budgetFileName,
       };
       if ((item.kind === 'new' || item.kind === 'changed') && sampleChanges.length < 10) {
-        const oldStr = prev ? formatNumber(prev.budget, 2) : '∅';
-        sampleChanges.push(`${item.nik}: ${oldStr} → ${formatNumber(item.newBudget, 2)} jam`);
+        sampleChanges.push(`${item.nik}: ${item.kind === 'new' ? 'Budget baru' : 'Budget diperbarui'}`);
       }
     });
 
-    const removedCount = state.budgetImportMode === 'replace'
-      ? Object.keys(state.budgetMap).filter((k) => !Object.prototype.hasOwnProperty.call(nextMap, k)).length
-      : 0;
-
+    // Import selalu upsert: NIK di file ditambah/diperbarui, NIK lain tetap tersimpan.
     state.budgetMap = nextMap;
     await saveBudgetMapToDB(state.budgetMap);
 
@@ -2734,7 +2833,7 @@
       timestamp: now,
       fileName: state.budgetFileName,
       sheetName: pv.sheetName,
-      mode: state.budgetImportMode,
+      mode: 'upsert',
       validUnique: pv.counts.validUnique,
       newCount: pv.counts.newCount,
       changedCount: pv.counts.changedCount,
@@ -2742,15 +2841,13 @@
       errorCount: pv.counts.errorCount,
       skippedCount: pv.counts.skippedCount + pv.counts.duplicateCount,
       unmatchedCount: pv.counts.unmatchedCount,
-      removedCount,
+      removedCount: 0,
       sampleChanges,
     };
     state.budgetLogs = [logEntry, ...state.budgetLogs].slice(0, MAX_BUDGET_LOGS);
     await saveBudgetLogsToDB(state.budgetLogs);
 
-    const msg = state.budgetImportMode === 'replace'
-      ? `Budget diganti: ${formatNumber(pv.counts.validUnique)} NIK tersimpan (${formatNumber(removedCount)} lama dihapus).`
-      : `Budget diperbarui: +${pv.counts.newCount} baru, ${pv.counts.changedCount} berubah.`;
+    const msg = `Budget berhasil diimpor: ${formatNumber(pv.counts.newCount)} baru, ${formatNumber(pv.counts.changedCount)} diperbarui, ${formatNumber(pv.counts.unchangedCount)} tidak berubah.`;
     resetBudgetPreviewState();
     renderDashboard();
     setBudgetTab('manage');
@@ -2839,8 +2936,8 @@
     }
     dom.budgetHistoryList.innerHTML = state.budgetLogs.map((log) => {
       const modeLabel = log.mode === 'replace'
-        ? 'Ganti Semua'
-        : (log.mode === 'manual' ? 'Edit Manual' : (log.mode === 'clear' ? 'Hapus Semua' : 'Gabung / Upsert'));
+        ? 'Riwayat Ganti Semua (Lama)'
+        : (log.mode === 'manual' ? 'Edit Manual' : (log.mode === 'clear' ? 'Hapus Semua' : 'Import Budget / Upsert'));
       const modeCls = log.mode === 'clear' ? 'budget-badge--over' : (log.mode === 'replace' ? 'budget-badge--warning' : 'budget-badge--info');
       const samples = Array.isArray(log.sampleChanges) && log.sampleChanges.length
         ? `<div class="history-samples">${log.sampleChanges.map((s) => escapeHtml(s)).join('<br>')}</div>`
@@ -3057,16 +3154,8 @@
     dom.btnDownloadBudgetErrors.addEventListener('click', downloadBudgetErrorRows);
     dom.btnExportBudgetActive.addEventListener('click', exportActiveBudgetToExcel);
 
-    dom.html.querySelectorAll('input[name="budget-import-mode"]').forEach((radio) => {
-      radio.addEventListener('change', () => {
-        if (radio.checked) {
-          state.budgetImportMode = radio.value;
-          if (state.budgetPreview) renderBudgetPreview();
-        }
-      });
-    });
-
     const triggerBudgetFilePick = () => dom.budgetFileInput.click();
+    dom.btnImportBudget.addEventListener('click', triggerBudgetFilePick);
     dom.budgetDropzone.addEventListener('click', triggerBudgetFilePick);
     dom.budgetDropzone.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
@@ -3384,7 +3473,6 @@
     state.budgetMap = {};
     state.budgetLogs = [];
     state.budgetTab = 'upload';
-    state.budgetImportMode = 'merge';
     state.budgetWorkbook = null;
     state.budgetFileName = '';
     state.budgetSelectedSheet = '';
@@ -3446,7 +3534,7 @@
       state.dataset = cached;
       applySpplClassification(state.dataset, state.spplContext);
     } else {
-      if (cached) await clearDatasetFromDB();
+      // Cache lama dipertahankan; parser baru meminta file Excel diimpor ulang tanpa menghapus Budget/riwayat.
       state.dataset = null;
     }
     loadedUserKey = normalizedUserId;
