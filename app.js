@@ -2430,7 +2430,14 @@ window.syncFromGoogleSheets = async function (showAlert = false) {
         });
       }
 
-      if (countUsers > 0) await update(ref(db, "Users"), usersObj);
+      // Hitung akun unik berdasarkan User_ID yang menjadi key di Firebase.
+      countUsers = Object.keys(usersObj).length;
+
+      // Google Sheets / tab Users adalah sumber utama daftar akun.
+      // set() menggantikan daftar akun agar User_ID yang telah dihapus dari Sheet
+      // tidak tertinggal di Firebase. Metadata akun yang masih terdaftar sudah
+      // dipertahankan melalui previousUser; node lain tidak disentuh.
+      if (countUsers > 0) await set(ref(db, "Users"), usersObj);
       if (countMaster > 0) await set(ref(db, "Data_Master"), masterObj);
 
       if (showAlert) {
