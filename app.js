@@ -6063,7 +6063,7 @@ document.getElementById("btn-export-pdf")?.addEventListener("click", () => {
       const finalRole = record.Approved_Final_By_Role || "MM/Askep";
       const signers = [
         {
-          label: "Dibuat Oleh (PJ)",
+          label: "Dibuat Oleh",
           name: record.Created_By_Name || record.Created_By,
           time: record.Created_At,
           align: "s-left"
@@ -6071,7 +6071,7 @@ document.getElementById("btn-export-pdf")?.addEventListener("click", () => {
       ];
       if (needAsistenSignature) {
         signers.push({
-          label: "Disetujui Oleh (Asisten Proses)",
+          label: "Diperiksa Oleh Asisten Proses",
           name: record.Approved_Asisten_By,
           time: record.Approved_Asisten_At,
           align: ""
@@ -6079,7 +6079,7 @@ document.getElementById("btn-export-pdf")?.addEventListener("click", () => {
       }
       signers.push(
         {
-          label: "Diperiksa Oleh (KTU)",
+          label: "Diperiksa Oleh KTU",
           name: record.Approved_KTU_By,
           time: record.Approved_KTU_At,
           align: ""
