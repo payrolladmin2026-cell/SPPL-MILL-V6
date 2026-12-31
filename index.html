@@ -17,7 +17,7 @@
   <meta property="og:description" content="Sistem Perencanaan, Realisasi, Approval, dan Manajemen User Lembur (20 Mill).">
   <meta property="og:image" content="./sppl-banner.gif">
   <title>SPPL Mill - Sistem Perencanaan & Realisasi Lembur</title>
-  <link rel="stylesheet" href="style.css?v=sppl-build-dashboard-4" />
+  <link rel="stylesheet" href="style.css?v=sppl-build-master-list-1" />
   <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -1135,9 +1135,15 @@
         <div class="panel-box">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
             <h3 style="margin:0;">Daftar Karyawan</h3>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <input type="text" id="filter-emp-search" placeholder="Cari NIK atau Nama..." onkeyup="renderMasterKaryawanTable()" style="min-width:200px;" />
-              <select id="filter-emp-status" onchange="renderMasterKaryawanTable()">
+            <div class="master-karyawan-filters">
+              <input type="search" id="filter-emp-search" class="master-filter-control master-filter-search" placeholder="Cari NIK, nama, atau jabatan..." oninput="renderMasterKaryawanTable()" aria-label="Cari karyawan" />
+              <select id="filter-emp-mill" class="master-filter-control" onchange="renderMasterKaryawanTable()" aria-label="Filter Mill Code">
+                <option value="ALL">Semua Mill Code</option>
+              </select>
+              <select id="filter-emp-department" class="master-filter-control" onchange="renderMasterKaryawanTable()" aria-label="Filter Department">
+                <option value="ALL">Semua Department</option>
+              </select>
+              <select id="filter-emp-status" class="master-filter-control" onchange="renderMasterKaryawanTable()" aria-label="Filter Status Karyawan">
                 <option value="ALL">Semua Status</option>
                 <option value="Aktif">Aktif</option>
                 <option value="Tidak Aktif">Tidak Aktif</option>
@@ -1148,16 +1154,16 @@
             <table class="data-table table-karyawan-mobile">
               <thead>
                 <tr>
-                  <th>EmployeeNo</th>
-                  <th>Absen</th>
-                  <th>Nama_Karyawan</th>
-                  <th>Mill_Code</th>
-                  <th>Department</th>
-                  <th>Position</th>
-                  <th>Tanggal_Lahir</th>
-                  <th>TMK</th>
-                  <th>Status_Karyawan</th>
-                  <th>Code</th>
+                  <th><button type="button" class="master-sort-button" data-master-sort="EmployeeNo" data-label="EmployeeNo" onclick="sortMasterKaryawanTable('EmployeeNo')"><span>EmployeeNo</span><span class="master-sort-indicator" aria-hidden="true">↕</span></button></th>
+                  <th><button type="button" class="master-sort-button" data-master-sort="Absen" data-label="Absen" onclick="sortMasterKaryawanTable('Absen')"><span>Absen</span><span class="master-sort-indicator" aria-hidden="true">↕</span></button></th>
+                  <th><button type="button" class="master-sort-button" data-master-sort="Nama_Karyawan" data-label="Nama Karyawan" onclick="sortMasterKaryawanTable('Nama_Karyawan')"><span>Nama Karyawan</span><span class="master-sort-indicator" aria-hidden="true">↕</span></button></th>
+                  <th><button type="button" class="master-sort-button" data-master-sort="Mill_Code" data-label="Mill Code" onclick="sortMasterKaryawanTable('Mill_Code')"><span>Mill Code</span><span class="master-sort-indicator" aria-hidden="true">↕</span></button></th>
+                  <th><button type="button" class="master-sort-button" data-master-sort="Department" data-label="Department" onclick="sortMasterKaryawanTable('Department')"><span>Department</span><span class="master-sort-indicator" aria-hidden="true">↕</span></button></th>
+                  <th><button type="button" class="master-sort-button" data-master-sort="Position" data-label="Position" onclick="sortMasterKaryawanTable('Position')"><span>Position</span><span class="master-sort-indicator" aria-hidden="true">↕</span></button></th>
+                  <th><button type="button" class="master-sort-button" data-master-sort="Tanggal_Lahir" data-label="Tanggal Lahir" onclick="sortMasterKaryawanTable('Tanggal_Lahir')"><span>Tanggal Lahir</span><span class="master-sort-indicator" aria-hidden="true">↕</span></button></th>
+                  <th><button type="button" class="master-sort-button" data-master-sort="TMK" data-label="TMK" onclick="sortMasterKaryawanTable('TMK')"><span>TMK</span><span class="master-sort-indicator" aria-hidden="true">↕</span></button></th>
+                  <th><button type="button" class="master-sort-button" data-master-sort="Status_Karyawan" data-label="Status" onclick="sortMasterKaryawanTable('Status_Karyawan')"><span>Status</span><span class="master-sort-indicator" aria-hidden="true">↕</span></button></th>
+                  <th><button type="button" class="master-sort-button" data-master-sort="Code" data-label="Code" onclick="sortMasterKaryawanTable('Code')"><span>Code</span><span class="master-sort-indicator" aria-hidden="true">↕</span></button></th>
                   <th>Sisa Kuota (CT / ITD)</th>
                   <th>Aksi</th>
                 </tr>
@@ -1273,14 +1279,23 @@
               <button type="button" class="btn btn-primary" data-permission-toggle="admin.sheets.sync" data-action="refresh-all-system" onclick="refreshAllSystemData(true)">🔄 Refresh Semua Data (Google Sheets + Firebase)</button>
             </div>
             <hr style="margin:12px 0;" />
-            <div class="form-group" data-permission-panel="admin.import.users">
-              <label>Import Manual File Users (.xlsx / .csv)</label>
-              <input type="file" id="import-users-file" accept=".csv,.xlsx,.xls" />
+            <div class="form-group" data-permission-panel="admin.import.users" style="padding:12px;border:1px solid #e2e8f0;border-radius:12px;margin-bottom:12px;background:#fff;">
+              <label style="display:block;font-weight:700;margin-bottom:6px;">Import Manual Users (Excel .xlsx)</label>
+              <p class="text-muted" style="margin:0 0 10px;">Gunakan template agar nama kolom sesuai dengan tab Users di Google Sheets. Password boleh dikosongkan untuk akun yang sudah ada.</p>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="downloadManualImportTemplate('Users')">⬇️ Download Template Users (.xlsx)</button>
+                <input type="file" id="import-users-file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+              </div>
             </div>
-            <div class="form-group" data-permission-panel="admin.import.master">
-              <label>Import Manual File Data_Master Karyawan (.xlsx / .csv)</label>
-              <input type="file" id="import-karyawan-file" accept=".csv,.xlsx,.xls" />
+            <div class="form-group" data-permission-panel="admin.import.master" style="padding:12px;border:1px solid #e2e8f0;border-radius:12px;margin-bottom:12px;background:#fff;">
+              <label style="display:block;font-weight:700;margin-bottom:6px;">Import Manual Data_Master Karyawan (Excel .xlsx)</label>
+              <p class="text-muted" style="margin:0 0 10px;">Gunakan template Data_Master. EmployeeNo menjadi kunci pencocokan karyawan; kolom Department dapat dibantu pemetaannya melalui Code.</p>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="downloadManualImportTemplate('Data_Master')">⬇️ Download Template Data_Master (.xlsx)</button>
+                <input type="file" id="import-karyawan-file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+              </div>
             </div>
+            <p class="text-muted" style="font-size:12px;margin-top:6px;">Import manual memperbarui Firebase berdasarkan User_ID atau EmployeeNo dan tidak menghapus data lain. Untuk menjadikan Google Sheets sebagai sumber utama, sesuaikan sheet Users/Data_Master lalu jalankan Refresh Semua Data.</p>
           </div>
 
           <div class="panel-box hidden" data-permission-panel="admin.trial.purge" style="border-color:#fecaca;background:#fffafa;">
